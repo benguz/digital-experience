@@ -6,7 +6,8 @@
   "scripts": {
     "build": "webpack --mode production && tsc -p tsconfig.server.json",
     "start": "node index.js",
-    "test": "node -r ts-node/register/transpile-only --test park/game.test.ts park/aim.test.ts park/server.test.ts"
+    "test": "node -r ts-node/register/transpile-only --test park/game.test.ts park/aim.test.ts park/server.test.ts",
+    "postinstall": "npm run build"
   },
   "keywords": [],
   "author": "",
@@ -17,15 +18,15 @@
     "zod": "^3.22.2"
   },
   "devDependencies": {
-    "three": "^0.156.1",
-    "socket.io-client": "^4.7.2",
     "@types/node": "^20.6.3",
     "@types/three": "^0.156.0",
-    "webpack": "^5.88.2",
-    "webpack-cli": "^5.1.4",
     "html-webpack-plugin": "^5.5.3",
+    "socket.io-client": "^4.7.2",
+    "three": "^0.156.1",
     "ts-loader": "^9.4.4",
+    "ts-node": "10.9.2",
     "typescript": "^5.2.2",
-    "ts-node": "10.9.2"
+    "webpack": "^5.88.2",
+    "webpack-cli": "^5.1.4"
   }
 }
