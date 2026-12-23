@@ -395,10 +395,12 @@ export class Play {
       const pos = b.root.position;
       b.root.scale.setScalar(T.MathUtils.lerp(b.root.scale.x, p.size, ease(16, dt)));
       const body = local && prediction?.player ? prediction.player : p;
-      const extrapolate = local && prediction ? prediction.lag : lag;
+      const extrapolate = local && prediction ? prediction.lag : (prediction?.remoteLag ?? lag);
       desired.set(
         body.x + body.vx * extrapolate,
-        Math.max(0, body.y + body.vy * extrapolate - 0.5 * GRAVITY * extrapolate * extrapolate),
+        local && prediction?.player
+          ? prediction.renderY
+          : Math.max(0, body.y + body.vy * extrapolate - 0.5 * GRAVITY * extrapolate * extrapolate),
         body.z + body.vz * extrapolate
       );
 

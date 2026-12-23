@@ -621,3 +621,65 @@ test('delayed controls, missing snapshots and midair growth reconcile without in
   assert.equal(seen.filter((e) => e.kind === 'hit').length, 0);
   assert.ok(Math.abs(pred.player!.x - player().x) < 0.05);
 });
+
+test('multiplayer jumps stay continuous through jitter, bunched updates and missed snapshots', () => {
+  for (const fps of [60, 120]) {
+    const { game } = setup();
+    game.join('friend', 1);
+    const client = new Prediction('one', () => {});
+    client.reconcile(game.state, game.motor('one'));
+    let seed = 44;
+    const random = () => ((seed = Math.imul(1664525, seed) + 1013904223) >>> 0) / 2 ** 32;
+    const inputs: { when: number; data: Input }[] = [];
+    const packets: { when: number; state: typeof game.state; motor: ReturnType<Park['motor']> }[] = [];
+    let server = 0,
+      send = 0,
+      previousY = 0,
+      previousVy = 0,
+      airborne = 0;
+    for (let frame = 0; frame < fps * 20; frame++) {
+      const now = frame / fps;
+      if (now >= send) {
+        const data = client.input({
+          x: 0,
+          z: 0,
+          yaw: 0,
+          jump: fps === 60 || send % 2 < 0.09,
+          fire: false,
+          aim: { x: 0, y: 0, z: -1 },
+        });
+        inputs.push({ when: now + 0.035 + random() * 0.02, data });
+        send += 1 / 30;
+      }
+      while (server <= now) {
+        while (inputs.length && inputs[0].when <= server) game.input('one', inputs.shift()!.data);
+        game.tick();
+        if (random() > 0.07)
+          packets.push(
+            structuredClone({
+              when: server + 0.026 + random() * 0.04,
+              state: game.state,
+              motor: game.motor('one'),
+            })
+          );
+        server += 0.033;
+      }
+      while (packets.length && packets[0].when <= now) {
+        const { state, motor } = packets.shift()!;
+        const before = client.renderY;
+        client.reconcile(state, motor);
+        assert.ok(Math.abs(client.renderY - before) < 0.001);
+      }
+      client.advance(1 / fps);
+      const y = client.renderY,
+        vy = client.player!.vy;
+      if (now > 1 && y > 1 && Math.abs(vy) > 4 && vy * previousVy > 0) {
+        airborne++;
+        assert.ok((y - previousY) * vy > 0, 'paused or reversed during a jump');
+      }
+      previousY = y;
+      previousVy = vy;
+    }
+    assert.ok(airborne > fps * 3);
+  }
+});

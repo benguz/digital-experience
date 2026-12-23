@@ -136,6 +136,7 @@ export type Motor = {
   cooldown: number;
 };
 export type State = {
+  step: number; // completed 60 Hz physics steps, independent of packet delivery
   expansionElapsed: number; // -1 before expansion, then seconds since the first 10× bunny
   players: Player[];
   shots: Shot[];

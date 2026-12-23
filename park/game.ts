@@ -172,6 +172,7 @@ function impactTime(h: Shot, p: Player) {
 // A room owns its entire simulation. Only serializable player and shot data
 // leave the room, so a client can never set a hit, position, score or timer.
 export class Park {
+  private step = 0;
   private actors = new Map<string, Actor>();
   private hearts: Heart[] = [];
   private sky = new SkyTargets();
@@ -209,6 +210,7 @@ export class Park {
   // Only sent server -> client, never accepted as input from a player.
   checkpoint() {
     return {
+      step: this.step,
       actors: [...this.actors.values()],
       hearts: this.hearts,
       skySizes: this.sky.sizes,
@@ -255,6 +257,7 @@ export class Park {
 
   get state(): State {
     return {
+      step: this.step,
       players: Array.from(this.actors.values(), (a) => a.player),
       reveals: this.reveals,
       visitors: this.visitors?.active,
@@ -419,6 +422,7 @@ export class Park {
     const players = Array.from(this.actors.values(), (a) => a.player);
     const humans = players.filter((p) => !p.bot);
     if (!humans.length) return;
+    this.step += steps;
     for (let step = 0; step < steps; step++) {
       if (this.expansionElapsed >= 0 && this.expansionElapsed < EXPANSION_DURATION) {
         this.expansionElapsed = Math.min(EXPANSION_DURATION, this.expansionElapsed + STEP);
