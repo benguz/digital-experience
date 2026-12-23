@@ -1,0 +1,16 @@
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "module": "CommonJS",
+    "moduleResolution": "node",
+    "esModuleInterop": true,
+    "strict": false,
+    "noImplicitAny": false,
+    "outDir": "./dist",
+    "rootDir": "./",
+    "lib": ["DOM", "ES2020"],
+    "sourceMap": true
+  },
+  "include": ["./*.ts", "park/*.ts"],
+  "exclude": ["node_modules"]
+}

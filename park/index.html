@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#8ddfff" />
+    <title>Love is Blob · Bounce Park</title>
+    <link rel="icon" href="/park/assets/icon.svg" />
+    <link rel="preload" href="/park/assets/cherry-bomb-one.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/park/assets/style.css" />
+  </head>
+  <body>
+    <main id="game">
+      <canvas id="world" aria-label="Bounce Park"></canvas>
+      <section id="lobby">
+        <h1 aria-label="Love is Blob — Bounce Park"><canvas id="logo" width="1800" height="690"></canvas></h1>
+        <button id="destruction"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="12" rx="4"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 15v2"/></svg>Destruction mode</button>
+        <div id="actions">
+          <button class="round side" id="outfit" aria-label="Choose outfit">
+            <svg><use href="#shirt" /></svg><span>Outfit</span>
+          </button>
+          <button id="play" class="primary">
+            <svg><use href="#triangle" /></svg>Play
+          </button>
+          <button class="round side" id="invite" aria-label="Invite a friend">
+            <svg><use href="#add" /></svg><span>Invite</span>
+          </button>
+        </div>
+      </section>
+      <section id="hud" hidden>
+        <div id="scoreboard">
+          <div id="meter" aria-label="Party progress">
+            <svg><use href="#note" /></svg>
+            <div>
+              <strong id="partyText">Party</strong>
+              <div id="progress"><i></i><i></i><i></i></div>
+            </div>
+          </div>
+          <div id="score" title="Your size" aria-label="Your size">
+            <svg><use href="#love" /></svg><span id="size">1.00×</span>
+          </div>
+        </div>
+        <div id="victory" hidden><strong role="status">You win!</strong><button id="again">Play again</button></div>
+        <div id="collected" hidden></div>
+        <div id="stars" title="Stars collected" hidden>
+          <svg><use href="#gold" /></svg><span id="starCount"></span>
+        </div>
+        <div id="altitude" title="Bounce height" hidden>
+          <svg><use href="#up" /></svg><span id="peak"></span>
+        </div>
+        <div id="nametags"></div>
+        <div id="reticle"></div>
+        <div id="mega" role="status" hidden>
+          <svg><use href="#gold" /></svg> Mega Park! <svg><use href="#gold" /></svg>
+        </div>
+        <div id="tip">Every hit makes a bunny bigger. Three in a row make them dance!</div>
+        <div id="controls">
+          <span><kbd>WASD</kbd> Move</span>
+          <span><kbd>Space</kbd> Bounce higher</span>
+          <span><kbd>Right drag</kbd> Look</span>
+          <span><kbd>Click</kbd> Hearts</span>
+          <span><kbd>R</kbd> Dance</span>
+        </div>
+        <div id="touch">
+          <div id="stick" aria-label="Move"><i></i></div>
+          <button class="round" id="hop" aria-label="Jump">
+            <svg><use href="#up" /></svg>
+          </button>
+          <button class="round" id="fire" aria-label="Shoot hearts">
+            <svg><use href="#love" /></svg>
+          </button>
+          <button class="round" id="boogie" aria-label="Dance">
+            <svg><use href="#note" /></svg>
+          </button>
+        </div>
+      </section>
+      <div id="options">
+        <button class="round" id="sound" aria-label="Sound">
+          <svg><use href="#audio" /></svg>
+        </button>
+        <button class="round" id="help" aria-label="How to play">
+          <svg><use href="#question" /></svg>
+        </button>
+        <button class="round" id="menu" aria-label="Park menu" hidden>
+          <svg><use href="#list" /></svg>
+        </button>
+      </div>
+      <div id="toast" role="status" hidden></div>
+      <dialog id="panel">
+        <button id="close" class="round" aria-label="Close">
+          <svg><use href="#exit" /></svg>
+        </button>
+        <section id="gate" hidden>
+          <h2>Destruction mode</h2>
+          <form id="unlock">
+            <input id="secret" type="password" autocomplete="off" placeholder="Password" aria-label="Password" required maxlength="128"/>
+            <p id="wrong" role="alert" hidden></p>
+            <button class="primary" type="submit">Unlock &amp; play</button>
+          </form>
+        </section>
+        <section id="wardrobe" hidden>
+          <h2>Pick an outfit</h2>
+          <div id="swatches"></div>
+          <p id="choice"></p>
+          <button class="primary done">All dressed!</button>
+        </section>
+        <section id="guide" hidden>
+          <h2>How to play</h2>
+          <p>
+            Every heart that hits you makes you bigger. Hit the same bunny three times in a row to make them dance.
+            Three dances start a party. Reach 10× and the whole park expands!
+          </p>
+          <div class="rules keyboard">
+            <span>Move</span><b>W A S D</b> <span>Look around</span><b>Right drag or ← →</b>
+            <span>Bounce higher</span><b>Hold Space</b> <span>Aim with cursor</span><b>Hold click or F</b>
+            <span>Dance</span><b>R</b>
+          </div>
+          <p class="mobile">
+            Move with the stick and swipe to look. Hold the arrows to bounce higher. Tap to shoot or drag the
+            heart to aim as you fire. Tap the note to dance.
+          </p>
+          <p>
+            Tap jump as you land for extra lift. Keep the rhythm to climb as high as you like. The highest stars float above the corner gold mats. Catch three for a crown and all nine for a rainbow trail.
+          </p>
+          <button class="primary done">Got it</button>
+        </section>
+        <section id="sharing" hidden>
+          <h2>Invite friends</h2>
+          <p id="shareText">Send this link to play in the same park. Up to eight friends can jump in together.</p>
+          <input aria-label="Room link" id="url" readonly />
+          <button id="copy" class="primary">Copy link</button>
+          <p id="localNote" hidden>
+            This preview link works on this device. Open it in another tab to play together.
+          </p>
+        </section>
+        <section id="pause" hidden>
+          <h2>Bounce Park</h2>
+          <p id="people"></p>
+          <div class="menuGrid">
+            <button id="dress">
+              <svg><use href="#shirt" /></svg>Outfit
+            </button>
+            <button id="share">
+              <svg><use href="#add" /></svg>Invite
+            </button>
+            <button id="rules">
+              <svg><use href="#question" /></svg>How to play
+            </button>
+            <button id="leave">
+              <svg><use href="#home" /></svg>Title screen
+            </button>
+          </div>
+          <button class="primary done">Back to play</button>
+        </section>
+      </dialog>
+    </main>
+    <svg class="icons" xmlns="http://www.w3.org/2000/svg">
+      <symbol id="list" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16" stroke-width="3" /></symbol>
+      <symbol id="up" viewBox="0 0 24 24"><path d="m5 11 7-6 7 6M5 19l7-6 7 6" stroke-width="3.6" /></symbol>
+      <symbol id="exit" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19" stroke-width="3.6" /></symbol>
+      <symbol id="home" viewBox="0 0 24 24"><path d="M2 11 12 3l10 8M5 9v12h14V9" /></symbol>
+      <symbol id="note" viewBox="0 0 24 24">
+        <path d="M8 17V6l12-3v12M8 10l12-3" />
+        <g fill="currentColor" stroke="none">
+          <ellipse cx="5.5" cy="18" rx="4" ry="3.5" />
+          <ellipse cx="17.4" cy="15" rx="4" ry="3.5" />
+        </g>
+      </symbol>
+      <symbol id="gold" viewBox="0 0 24 24">
+        <path
+          fill="#ffcf2a"
+          stroke="#ffa12a"
+          stroke-width="1.5"
+          d="m12 1 3.6 7.1 7.4 1-5.4 5.7 1.3 7.1-6.9-3.4-6.9 3.4 1.3-7.1L1 9.1l7.4-1Z"
+        />
+      </symbol>
+      <symbol id="love" viewBox="0 0 24 24">
+        <path
+          fill="currentColor"
+          d="M12 21.7C8.8 19 1 14.5 1 8.1c0-6.2 7.7-8.3 11-3.1 3.3-5.2 11-3.1 11 3.1 0 6.4-7.8 10.9-11 13.6Z"
+        />
+      </symbol>
+      <symbol id="shirt" viewBox="0 0 24 24">
+        <path d="M8 3a4 4 0 0 0 8 0l6.5 3.5L20 12l-2-1v10H6V11l-2 1-2.5-5.5Z" />
+      </symbol>
+      <symbol id="triangle" viewBox="0 0 24 24">
+        <path
+          fill="currentColor"
+          stroke="none"
+          d="M4 4C4 1 6 .5 9 2l12 7.3c2.4 1.5 2.4 3.9 0 5.4L9 22c-3 1.5-5 0-5-2Z"
+        />
+      </symbol>
+      <symbol id="add" viewBox="0 0 24 24">
+        <circle cx="9" cy="7" r="4" />
+        <path d="M2 20v-1c0-3 2-5 5-5h4c3 0 5 2 5 5v1M17 9h6m-3-3v6" />
+      </symbol>
+      <symbol id="audio" viewBox="0 0 24 24">
+        <path d="M11 4v16l-6-5H2V9h3Z" fill="currentColor" />
+        <path d="M15.5 8.5q3 3.5 0 7m3-11q6.5 7.5 0 15" />
+      </symbol>
+      <symbol id="mute" viewBox="0 0 24 24">
+        <path d="M11 4v16l-6-5H2V9h3Z" fill="currentColor" />
+        <path d="m16 9 6 6m0-6-6 6" />
+      </symbol>
+      <symbol id="question" viewBox="0 0 24 24">
+        <path stroke-width="3.6" d="M6.4 7.6C6.6.8 18.6.7 17.7 7.8c-.4 3.2-5.5 3.5-5.5 7" />
+        <circle fill="currentColor" stroke="none" cx="12.2" cy="20" r="2.2" />
+      </symbol>
+    </svg>
+  </body>
+</html>

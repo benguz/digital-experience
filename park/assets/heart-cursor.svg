@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30" viewBox="0 0 30 30">
+  <defs>
+    <linearGradient id="berry" x1="0" x2=".25" y1="0" y2="1">
+      <stop stop-color="#ff91ba"/>
+      <stop offset=".5" stop-color="#ff3c7c"/>
+      <stop offset="1" stop-color="#e71559"/>
+    </linearGradient>
+    <path id="heart" d="M15 26C12 24 2.8 17 2.8 10.3 2.8 3.2 11 1.2 15 7.2 19 1.2 27.2 3.2 27.2 10.3 27.2 17 18 24 15 26Z"/>
+  </defs>
+  <g stroke-linejoin="round">
+    <use href="#heart" stroke="#67264d" stroke-width="4.9" opacity=".76" y=".8"/>
+    <use href="#heart" fill="url(#berry)" stroke="white" stroke-width="2.5"/>
+  </g>
+  <path d="M6.7 10.8Q6.7 7.7 9.6 7.6" fill="none" stroke="#fff4fa" stroke-linecap="round" stroke-width="2.4"/>
+</svg>

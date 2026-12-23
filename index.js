@@ -2,6 +2,8 @@ const express = require('express');
 const http = require('http');
 const socketIo = require('socket.io');
 const path = require('path');
+const { attachPark } = require('./dist/server/park/server');
+const { invitePath } = require('./dist/server/park/rooms');
 
 
 const app = express();
@@ -11,6 +13,13 @@ const io = socketIo(server);
 let userCount = 0;
 
 app.use(express.static('public'));
+
+// Both games share one HTTP listener. Only expose browser files.
+attachPark(io);
+const client = path.join(__dirname, 'dist/client');
+app.use('/park/assets', express.static(path.join(__dirname, 'park/assets')));
+app.use('/park', express.static(client));
+app.get(invitePath, (req, res) => res.sendFile(path.join(client, 'index.html')));
 
 io.on('connection', (socket) => {
     userCount++;
