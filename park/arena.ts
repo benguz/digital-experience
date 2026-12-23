@@ -2,7 +2,7 @@ import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { candy, cream, drawTexture, group, heartGeo, parkScale, place, Scenery, starGeo } from './art';
 import { balloons, islands } from './targets';
-import { Expansion } from './expansion';
+import { Batch, Expansion, flexFabric, Mat, updateFlex } from './expansion';
 import { EDGE, expansionProgress, isBoost, LIMIT, parkEdge, TILE, tileScale } from './protocol';
 
 function matFabric(top: string, mid: string, edge: string, accent: string, boost: boolean) {
@@ -175,9 +175,11 @@ export class Arena {
   private scenery = new T.Group();
   private balloons: T.Group[] = [];
   private fences: T.Group[] = [];
-  private disco: { mat: T.MeshBasicMaterial; phase: number }[] = [];
-  private jogs: { tile: T.Mesh; time: number; amount: number }[] = [];
-  private tiles: T.Mesh[][] = [];
+  private disco: Batch[] = [];
+  private bouncing = new Set<Mat>();
+  private tiles: Mat[][] = [];
+  private tint = new T.Color();
+  private lit = false;
   private surface: T.Group;
   private under: T.Mesh;
   private designs: T.MeshBasicMaterial[] = [];
@@ -200,7 +202,8 @@ export class Arena {
       matFabric('#af94ff', '#9574e9', '#693db9', '#ead1ff', false),
       matFabric('#ffcf50', '#ffb134', '#dd5b35', '#fffbea', true),
     ];
-    const matShape = new T.PlaneGeometry(TILE, TILE, 12, 12).rotateX(-Math.PI / 2);
+    const matShape = flexFabric(12);
+    this.disco = this.designs.map((m) => new Batch(this.surface, matShape, m, (2 * LIMIT + 1) ** 2, 0));
     this.under = place(
       this.surface,
       new T.Mesh(new T.PlaneGeometry(2 * EDGE, 2 * EDGE), new T.MeshBasicMaterial({ color: 0x534cae })),
@@ -213,13 +216,9 @@ export class Arena {
     for (let i = -LIMIT; i <= LIMIT; i++) {
       this.tiles[i] = [];
       for (let j = -LIMIT; j <= LIMIT; j++) {
-        const x = i * TILE,
-          z = j * TILE;
         const kind = isBoost(i, j) ? 3 : (i + j) % 2 === 0 ? 0 : i % 2 ? 2 : 1;
-        const mat = this.designs[kind].clone();
-        const m = place(this.surface, new T.Mesh(matShape, mat), x, 0, z);
-        this.disco.push({ mat, phase: Math.hypot(i, j) * 2.35 });
-        this.tiles[i][j] = m;
+        const mats = this.disco[kind];
+        this.tiles[i][j] = { mesh: mats.mesh, slot: mats.add(i, j), time: 0, amount: 0 };
       }
     }
     for (let i = 0; i <= 9; i++)
@@ -239,8 +238,7 @@ export class Arena {
   matHeight(x: number, z: number) {
     const tile = this.tiles[Math.round(x / TILE)]?.[Math.round(z / TILE)];
     if (!tile) return 0;
-    const positions = tile.geometry.attributes.position;
-    return positions.getY((positions.count - 1) / 2);
+    return tile.mesh.instanceMatrix.array[tile.slot * 16 + 5];
   }
   bounce(x: number, z: number, amount: number) {
     const pitch = TILE * this.surface.scale.x;
@@ -248,18 +246,9 @@ export class Arena {
       j = Math.round(z / pitch);
     const tile = this.tiles[i]?.[j];
     if (!tile) return this.expansion?.bounce(i, j, amount);
-    const current = this.jogs.find((j) => j.tile === tile);
-    if (current) {
-      current.time = 0;
-      current.amount = amount;
-      return;
-    }
-    // Allocate a flexible surface only for pads a player actually visits.
-    if (!tile.userData.flex) {
-      tile.geometry = tile.geometry.clone();
-      tile.userData.flex = true;
-    }
-    this.jogs.push({ tile, time: 0, amount });
+    tile.time = 0;
+    tile.amount = amount;
+    this.bouncing.add(tile);
   }
   private horizon() {
     let seed = 3134;
@@ -436,11 +425,14 @@ export class Arena {
     const u = this.sky.material.uniforms.party;
     u.value += ((party ? 1 : 0) - u.value) * (1 - Math.exp(-dt * 3));
     this.expansion?.update(t, dt, elapsed, u.value);
-    if (u.value > 0.001 || party) {
-      // Ripples of light move out from the centre on each beat.
-      for (const { mat, phase } of this.disco) {
-        const energy = u.value * (0.5 + 0.5 * Math.cos(2 * Math.PI * t - phase));
-        mat.color.setRGB(1 + energy * 1.4, 1 - energy * 0.34, 1 + energy * 0.32);
+    if (u.value > 0.001 || party || this.lit) {
+      this.lit = u.value > 0.001 || party;
+      for (const { mesh, phases } of this.disco) {
+        for (let k = 0; k < phases.length; k++) {
+          const energy = this.lit ? u.value * (0.5 + 0.5 * Math.cos(2 * Math.PI * t - phases[k])) : 0;
+          mesh.setColorAt(k, this.tint.setRGB(1 + energy * 1.4, 1 - energy * 0.34, 1 + energy * 0.32));
+        }
+        mesh.instanceColor!.needsUpdate = true;
       }
     }
     this.balloons.forEach((b, i) => {
@@ -448,15 +440,6 @@ export class Arena {
       b.position.set(x * scale, (y + Math.sin(t * 0.61 + i) * 0.64) * scale, z * scale);
       b.scale.setScalar(scale * (sizes?.[islands.length + i] ?? 1));
     });
-    for (let i = this.jogs.length - 1; i >= 0; i--) {
-      const j = this.jogs[i];
-      j.time += dt;
-      const attr = j.tile.geometry.attributes.position;
-      const d = j.time >= 0.36 ? 0 : -0.43 * j.amount * Math.cos(j.time * 19) * Math.exp(-j.time * 9);
-      for (let k = 0; k < attr.count; k++)
-        attr.setY(k, d * Math.max(0, 1 - (attr.getX(k) ** 2 + attr.getZ(k) ** 2) / 5) ** 2);
-      attr.needsUpdate = true;
-      if (!d) this.jogs.splice(i, 1);
-    }
+    updateFlex(this.bouncing, dt);
   }
 }

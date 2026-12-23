@@ -194,6 +194,14 @@ export class Park {
   private nextBuddy = 0;
   private replyCooldown = 0;
 
+  // A solo browser and the server advance the same simulation from a shared
+  // checkpoint. Keep gameplay randomness separate from visual effects.
+  private seed = Math.floor(Math.random() * 0x100000000);
+  private random = () => {
+    this.seed = (Math.imul(1664525, this.seed) + 1013904223) >>> 0;
+    return this.seed / 0x100000000;
+  };
+
   private visitors?: Visitors;
   private reveals?: number;
 
@@ -203,13 +211,45 @@ export class Park {
   ) {
     if (destruction) {
       this.reveals = 0;
-      this.visitors = new Visitors();
+      this.visitors = new Visitors(this.random);
     }
+  }
+
+  // Only sent server -> client, never accepted as input from a player.
+  checkpoint() {
+    return {
+      actors: [...this.actors.values()],
+      hearts: this.hearts,
+      skySizes: this.sky.sizes,
+      skyHits: this.skyHits,
+      nextShot: this.nextShot,
+      party: this.party,
+      progress: this.progress,
+      expansionElapsed: this.expansionElapsed,
+      nextBuddy: this.nextBuddy,
+      replyCooldown: this.replyCooldown,
+      seed: this.seed,
+      reveals: this.reveals,
+      visitors: this.visitors?.checkpoint(),
+    };
+  }
+
+  static resume(data: ReturnType<Park['checkpoint']>, emit: (event: ParkEvent) => void) {
+    const game = new Park(emit, data.reveals !== undefined);
+    const { actors, visitors, skySizes, ...fields } = data;
+    Object.assign(game, fields);
+    for (const actor of actors) game.actors.set(actor.player.id, actor);
+    if (visitors) Object.assign(game.visitors, visitors);
+    game.edge = parkEdge(game.expansionElapsed);
+    game.pitch = tilePitch(game.expansionElapsed);
+    game.sky.sizes = skySizes;
+    game.sky.update(game.expansionElapsed);
+    return game;
   }
 
   replay() {
     if (this.reveals !== complete) return;
-    this.visitors = new Visitors();
+    this.visitors = new Visitors(this.random);
     this.reveals = 0;
     this.hearts = [];
     this.party = 0;
@@ -303,7 +343,7 @@ export class Park {
       streakTime: 0,
       encore: 0,
       waveCooldown: 0,
-      buddy: bot ? { x, z, think: settle, shoot: 2.5 + Math.random() * 7, replies: 0 } : undefined,
+      buddy: bot ? { x, z, think: settle, shoot: 2.5 + this.random() * 7, replies: 0 } : undefined,
     });
     return player;
   }
@@ -357,11 +397,11 @@ export class Park {
   }
 
   // Two fixed substeps per network update so fast hearts cannot skip a bunny.
-  tick() {
-    const players = this.state.players;
+  tick(steps = 2) {
+    const players = Array.from(this.actors.values(), (a) => a.player);
     const humans = players.filter((p) => !p.bot);
     if (!humans.length) return;
-    for (let step = 0; step < 2; step++) {
+    for (let step = 0; step < steps; step++) {
       if (this.expansionElapsed >= 0 && this.expansionElapsed < EXPANSION_DURATION) {
         this.expansionElapsed = Math.min(EXPANSION_DURATION, this.expansionElapsed + STEP);
         this.edge = parkEdge(this.expansionElapsed);
@@ -624,9 +664,9 @@ export class Park {
     const p = a.player;
     // Friends orbit a real player, occasionally racing to a yellow mat.
     if ((brain.think -= STEP) < 0) {
-      const angle = friend.yaw + (i - 1) * 0.86 + (Math.random() - 0.5) * 0.8;
-      const distance = 5 + Math.random() * 7;
-      const snap = Math.random() < 0.25;
+      const angle = friend.yaw + (i - 1) * 0.86 + (this.random() - 0.5) * 0.8;
+      const distance = 5 + this.random() * 7;
+      const snap = this.random() < 0.25;
       const bounds = Math.max(0, wall(p.size, this.edge) - 2);
       brain.x = clamp(friend.x + Math.sin(angle) * distance, bounds);
       brain.z = clamp(friend.z - Math.cos(angle) * distance, bounds);
@@ -634,7 +674,7 @@ export class Park {
         brain.x = Math.round(brain.x / this.pitch) * this.pitch;
         brain.z = Math.round(brain.z / this.pitch) * this.pitch;
       }
-      brain.think = 2 + Math.random() * 3;
+      brain.think = 2 + this.random() * 3;
     }
     const dx = brain.x - p.x,
       dz = brain.z - p.z;
@@ -643,7 +683,7 @@ export class Park {
     const fire = (brain.shoot -= STEP) <= 0;
     if (fire) {
       if (brain.replies > 0) --brain.replies;
-      brain.shoot = brain.replies ? 0.4 : 3.5 + Math.random() * 5;
+      brain.shoot = brain.replies ? 0.4 : 3.5 + this.random() * 5;
     }
     a.input = {
       x: dx * speed,
@@ -654,7 +694,7 @@ export class Park {
         distance > 1 && !fire && !brain.replies
           ? Math.atan2(dx, -dz)
           : Math.atan2(friend.x - p.x, p.z - friend.z),
-      jump: !brain.replies && a.gentle && distance > 2 && p.y < 0.1 && Math.random() < 0.045,
+      jump: !brain.replies && a.gentle && distance > 2 && p.y < 0.1 && this.random() < 0.045,
     };
   }
 }

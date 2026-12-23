@@ -1,3 +1,4 @@
+import { Solo, type SoloStart } from './solo';
 import { newRoom, readRoom, roomLink } from './rooms';
 import * as T from 'three';
 import { io } from 'socket.io-client';
@@ -21,7 +22,13 @@ const arena = new Arena(scene);
 const title = new Title(scene, camera, arena);
 const sound = new ParkSound();
 const socket = io('/park', { autoConnect: false });
-const controls = new Controls(send, () => socket.emit('wave'));
+let solo: Solo | undefined;
+const controls = new Controls(send, () => {
+  if (!socket.connected) return;
+  solo?.flush();
+  solo?.game.wave(play.id);
+  socket.emit('wave');
+});
 const play = new Play(scene, camera, arena, controls, sound, toast);
 const reduced = matchMedia('(prefers-reduced-motion:reduce)').matches;
 
@@ -151,7 +158,11 @@ palette.forEach((col, i) => {
     color = i;
     save('outfit', String(color));
     title.dress(color);
-    if (playing) socket.emit('color', i);
+    if (playing && socket.connected) {
+      solo?.flush();
+      solo?.game.setColor(play.id, i);
+      socket.emit('color', i);
+    }
     refreshColors();
   };
   el('swatches').appendChild(b);
@@ -197,7 +208,9 @@ function resize() {
   else title.resize();
 }
 function send() {
-  if (socket.connected && playing && play.id) socket.emit('input', play.read());
+  if (!socket.connected || !playing || !play.id) return;
+  if (solo) solo.input(play.read());
+  else socket.emit('input', play.read());
 }
 function leave() {
   password = undefined;
@@ -206,6 +219,7 @@ function leave() {
   joining = playing = false;
   controls.active = false;
   controls.reset();
+  solo = undefined;
   socket.disconnect();
   play.clear();
   title.show(true);
@@ -229,12 +243,17 @@ function joinPark() {
   toast('Joining the park…', 0);
   socket.connect();
 }
-socket.on('connect', () => socket.emit('join', { room, color, exact: exact || playing, password }));
+socket.on('connect', () => socket.emit('join', { room, color, exact: exact || playing, password, solo: true }));
 socket.on('locked', (limited: boolean) => {
   leave();
   gate(limited ? 'Too many tries. Wait 30 seconds.' : 'That password didn’t match. Try again.');
 });
-el('again').onclick = () => socket.emit('replay');
+el('again').onclick = () => {
+  if (!socket.connected) return;
+  solo?.flush();
+  solo?.game.replay();
+  socket.emit('replay');
+};
 if (location.hash === '#d') gate();
 socket.on('welcome', ({ id, room: actual, yaw }: Welcome) => {
   joining = false;
@@ -249,7 +268,7 @@ socket.on('welcome', ({ id, room: actual, yaw }: Welcome) => {
   sound.setPlaying(true);
   sound.play('join');
 });
-socket.on('state', (state: State) => {
+function snapshot(state: State) {
   if (!playing) return;
   const wardrobeOpen = panel.open && !el('wardrobe').hidden;
   const previous = wardrobeOpen ? play.state?.players.map((p) => p.color).join(',') : '';
@@ -261,6 +280,23 @@ socket.on('state', (state: State) => {
     title.dress(color);
     if (panel.open) refreshColors();
   }
+}
+socket.on('state', snapshot);
+socket.on('soloStart', (start: SoloStart) => {
+  if (!playing) return;
+  solo = new Solo(
+    start,
+    play.id,
+    (e) => play.event(e),
+    (batch) => socket.emit('soloBatch', batch)
+  );
+  snapshot(solo.game.state);
+  solo.input(play.read());
+});
+socket.on('shared', (state: State) => {
+  solo = undefined;
+  snapshot(state);
+  send();
 });
 socket.on('event', (e: ParkEvent) => {
   if (playing) play.event(e);
@@ -279,6 +315,7 @@ socket.on('connect_error', () => {
   }
 });
 socket.on('disconnect', () => {
+  solo = undefined;
   if (playing) {
     controls.reset();
     toast('Reconnecting…', 0);
@@ -300,14 +337,18 @@ function adjustResolution(ms: number) {
     slowFrames = 0;
   }
 }
+const sampleControls = () => play.read(false);
 function frame(ms: number) {
   const t = ms * 0.001,
     dt = Math.max(0, Math.min(0.06, (ms - last) * 0.001));
   adjustResolution(ms - last);
   last = ms;
   if (playing) {
+    if (solo) {
+      if (solo.advance(dt, sampleControls)) snapshot(solo.game.state);
+    }
     play.update(t, dt);
-    if (ms - lastInput >= 31) {
+    if (!solo && ms - lastInput >= 31) {
       send();
       lastInput = ms;
     }

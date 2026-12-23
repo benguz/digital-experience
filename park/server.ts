@@ -19,6 +19,7 @@ const join = z.object({
     .default('public'),
   color: color.default(0),
   password: z.string().max(128).optional(),
+  solo: z.boolean().default(false),
   exact: z.boolean().default(false),
 });
 const input = z.object({
@@ -30,14 +31,35 @@ const input = z.object({
   aim: z.object({ x: z.number().finite(), y: z.number().finite(), z: z.number().finite() }),
 });
 
+const batch = z.object({
+  epoch: z.number().int(),
+  steps: z.number().int().min(0).max(10),
+  input: input.optional(),
+});
+
 export function attachPark(io: Server) {
   const ns = io.of('/park');
   const attempts = new Map<string, { count: number; until: number }>();
   const rooms = new Map<string, Park>();
   const channel = (room: string) => 'park:' + room;
 
+  let epoch = 0;
+  const solos = new Map<string, { id: string; epoch: number; credit: number; time: number }>();
+  function startSolo(room: string, game: Park) {
+    if (game.people !== 1) return;
+    const id = game.state.players.find((p) => !p.bot)!.id;
+    const client = ns.sockets.get(id);
+    if (!client?.data.solo) return;
+    solos.set(room, { id, epoch: ++epoch, credit: 60, time: performance.now() });
+    client.emit('soloStart', { epoch, checkpoint: game.checkpoint() });
+  }
+  function share(room: string, game: Park) {
+    if (solos.delete(room)) ns.to(channel(room)).emit('shared', game.state);
+  }
+
   const loop = setInterval(() => {
     for (const [room, park] of rooms) {
+      if (solos.has(room)) continue;
       park.tick();
       ns.to(channel(room)).volatile.emit('state', park.state);
     }
@@ -88,6 +110,7 @@ export function attachPark(io: Server) {
       if (!game) {
         const group = channel(room);
         game = new Park((event) => {
+          if (event.kind !== 'join' && solos.has(room)) return;
           // A reliable event makes the transport temporarily unwritable.
           // Send the volatile snapshot first so busy ticks stay smooth.
           if (event.kind === 'join') ns.to(group).emit('event', event);
@@ -99,6 +122,8 @@ export function attachPark(io: Server) {
         socket.emit('full');
         return;
       }
+      socket.data.solo = choice.data.solo;
+      share(room, game);
       park = game;
       socket.join(channel(room));
       const state = park.state;
@@ -106,10 +131,28 @@ export function attachPark(io: Server) {
       const welcome: Welcome = { id: socket.id, room: room.slice(prefix.length), yaw };
       socket.emit('welcome', welcome);
       socket.emit('state', state);
+      startSolo(room, game);
     });
 
+    socket.on('soloBatch', (data) => {
+      const solo = solos.get(room);
+      if (!park || !solo || solo.id !== socket.id) return;
+      const parsed = batch.safeParse(data);
+      if (!parsed.success || parsed.data.epoch !== solo.epoch) return;
+      const { steps, input: control } = parsed.data;
+      // Allow one second of network jitter, never unlimited fast-forward.
+      const now = performance.now();
+      solo.credit = Math.min(60, solo.credit + (now - solo.time) * 0.06) - steps;
+      solo.time = now;
+      if (solo.credit < 0) {
+        share(room, park);
+        return;
+      }
+      if (steps) park.tick(steps);
+      if (control) park.input(socket.id, control as Input);
+    });
     socket.on('input', (data) => {
-      if (!park) return;
+      if (!park || solos.has(room)) return;
       const parsed = input.safeParse(data);
       if (parsed.success) park.input(socket.id, parsed.data as Input);
     });
@@ -119,7 +162,10 @@ export function attachPark(io: Server) {
     socket.on('disconnect', () => {
       if (!park) return;
       park.leave(socket.id);
-      if (!park.people) rooms.delete(room);
+      if (!park.people) {
+        rooms.delete(room);
+        solos.delete(room);
+      } else startSolo(room, park);
     });
   });
 }

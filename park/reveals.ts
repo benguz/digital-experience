@@ -12,6 +12,10 @@ export class Visitors {
   private next = 0;
   private delay = 0;
   private turn = 0;
+  constructor(private random = Math.random) {}
+  checkpoint() {
+    return { active: this.active, next: this.next, delay: this.delay, turn: this.turn };
+  }
   hit(index: number) {
     const visitor = this.active.find((v) => v.index === index)!;
     visitor.remaining = linger;
@@ -78,7 +82,7 @@ export class Visitors {
         const a = Math.atan2(dx, dz);
         const side =
           (Math.sin(++this.turn * 1.39 + v.index) > 0 ? 1 : -1) *
-          (2.6 + Math.random() * 2.9) *
+          (2.6 + this.random() * 2.9) *
           (1.13 + v.index * 0.02);
         const approach = Math.max(-3, Math.min(3.6, (range - 8) * 0.72));
         v.vx = Math.sin(a) * approach + Math.cos(a) * side;
@@ -96,7 +100,7 @@ export class Visitors {
         v.vy = Math.sqrt(
           2 *
             GRAVITY *
-            (Math.random() < 0.34 + 0.018 * v.index ? 3.55 + Math.random() * 3.05 : 0.58 + Math.random() * 1.26)
+            (this.random() < 0.34 + 0.018 * v.index ? 3.55 + this.random() * 3.05 : 0.58 + this.random() * 1.26)
         );
       }
       for (const axis of ['x', 'z'] as const) {

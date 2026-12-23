@@ -70,7 +70,7 @@ export const starCount = (mask: number) => STARS.reduce((n, s) => n + Number(!!(
 
 // 'join' -> 'welcome', or 'full' if an invite room has eight humans.
 // 'input' at 30Hz while playing, 'wave' (no payload), 'color' (integer 0..7).
-export type Join = { room: string; color: number; exact?: boolean; password?: string };
+export type Join = { room: string; color: number; solo?: boolean; exact?: boolean; password?: string };
 export type Welcome = { id: string; room: string; yaw: number };
 export type Input = {
   x: number;

@@ -36,7 +36,7 @@ function revealTime(ring: number) {
   return high - 0.31;
 }
 
-class Batch {
+export class Batch {
   readonly mesh: T.InstancedMesh;
   readonly ends: number[] = [0];
   readonly phases: number[] = [];
@@ -69,7 +69,31 @@ class Batch {
   }
 }
 
-type Mat = { mesh: T.InstancedMesh; slot: number; time: number; amount: number };
+export type Mat = { mesh: T.InstancedMesh; slot: number; time: number; amount: number };
+
+export function flexFabric(segments: number) {
+  // Store the flex curve in local Y. A zero Y scale is a flat mat, and
+  // adjusting a single instance's scale bends it without any new meshes.
+  const fabric = new T.PlaneGeometry(TILE, TILE, segments, segments).rotateX(-Math.PI / 2);
+  const points = fabric.attributes.position;
+  for (let i = 0; i < points.count; i++) {
+    const r2 = points.getX(i) ** 2 + points.getZ(i) ** 2;
+    points.setY(i, Math.max(0, 1 - r2 / 5) ** 2);
+  }
+  return fabric;
+}
+
+export function updateFlex(bouncing: Set<Mat>, dt: number, reset = false) {
+  for (const mat of bouncing) {
+    mat.time += dt;
+    const d =
+      mat.time >= 0.36 || reset ? 0 : -0.43 * mat.amount * Math.cos(mat.time * 19) * Math.exp(-mat.time * 9);
+    const matrix = mat.mesh.instanceMatrix;
+    matrix.array[mat.slot * 16 + 5] = d;
+    matrix.needsUpdate = true;
+    if (!d) bouncing.delete(mat);
+  }
+}
 
 export class Expansion {
   readonly root: T.Group;
@@ -82,14 +106,7 @@ export class Expansion {
 
   constructor(parent: T.Group, fabrics: T.MeshBasicMaterial[]) {
     this.root = group(parent);
-    // Store the flex curve in local Y. A zero Y scale is a flat mat, and
-    // adjusting a single instance's scale bends it without any new meshes.
-    const fabric = new T.PlaneGeometry(TILE, TILE, 8, 8).rotateX(-Math.PI / 2);
-    const points = fabric.attributes.position;
-    for (let i = 0; i < points.count; i++) {
-      const r2 = points.getX(i) ** 2 + points.getZ(i) ** 2;
-      points.setY(i, Math.max(0, 1 - r2 / 5) ** 2);
-    }
+    const fabric = flexFabric(8);
     const designs = fabrics.map((m) => new Batch(this.root, fabric, m, count, 0));
     const gloss = candy('#ffffff', 0.21);
     const pads = new Batch(
@@ -157,17 +174,7 @@ export class Expansion {
 
   update(t: number, dt: number, elapsed: number, party: number) {
     this.root.visible = elapsed >= 0;
-    for (const mat of this.bouncing) {
-      mat.time += dt;
-      const d =
-        mat.time >= 0.36 || elapsed < 0
-          ? 0
-          : -0.43 * mat.amount * Math.cos(mat.time * 19) * Math.exp(-mat.time * 9);
-      const matrix = mat.mesh.instanceMatrix;
-      matrix.array[mat.slot * 16 + 5] = d;
-      matrix.needsUpdate = true;
-      if (!d) this.bouncing.delete(mat);
-    }
+    updateFlex(this.bouncing, dt, elapsed < 0);
     const moving = elapsed !== this.previous;
     this.previous = elapsed;
     if (elapsed < 0 || (!moving && !this.lit && party <= 0.001)) return;

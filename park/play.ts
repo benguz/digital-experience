@@ -291,8 +291,8 @@ export class Play {
       this.state?.visitors
     );
   }
-  read() {
-    this.aimAtCursor();
+  read(refresh = true) {
+    if (refresh) this.aimAtCursor();
     const { x, y, z } = this.aim;
     return this.input.read({ x, y, z });
   }

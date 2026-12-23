@@ -6,6 +6,7 @@ import { Server } from 'socket.io';
 import { io, Socket } from 'socket.io-client';
 import { targets } from './targets';
 import { attachPark } from './server';
+import type { SoloStart } from './solo';
 import { origin, State } from './protocol';
 
 function snapshot(client: Socket, ready: (s: State) => boolean): Promise<State> {
@@ -84,5 +85,58 @@ test(
     const after = await snapshot(returning, () => true);
     assert.equal(size(after), grown);
     assert.deepEqual(after.skySizes, views[0].skySizes);
+  }
+);
+
+test(
+  'solo handoff keeps motion, removes bots, and restores solo after the friend leaves',
+  { timeout: 5000 },
+  async (t) => {
+    const http = createServer(),
+      server = new Server(http);
+    attachPark(server);
+    http.listen(0, '127.0.0.1');
+    await once(http, 'listening');
+    const address = http.address();
+    assert.ok(address && typeof address !== 'string');
+    const connect = () =>
+      io('http://127.0.0.1:' + address.port + '/park', {
+        forceNew: true,
+        transports: ['websocket'],
+        reconnection: false,
+      });
+    const a = connect(),
+      b = connect();
+    t.after(async () => {
+      a.close();
+      b.close();
+      await server.close();
+    });
+    const start = new Promise<SoloStart>((resolve) => a.once('soloStart', resolve));
+    a.emit('join', { room: 'pair', color: 0, solo: true });
+    const { epoch, checkpoint } = await start;
+    assert.equal(checkpoint.actors.length, 4);
+    let snapshots = 0;
+    a.on('state', () => snapshots++);
+    a.emit('soloBatch', {
+      epoch,
+      steps: 0,
+      input: { x: 1, z: 0, yaw: 0, fire: false, jump: false, aim: { x: 0, y: 0, z: -1 } },
+    });
+    a.emit('soloBatch', { epoch, steps: 4 });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(snapshots, 0);
+    const shared = new Promise<State>((resolve) => a.once('shared', resolve)),
+      friend = snapshot(b, (s) => s.players.length === 2);
+    b.emit('join', { room: 'pair', color: 1, solo: true });
+    const state = await shared;
+    assert.ok(state.players[0].x > 0);
+    assert.deepEqual(state, await friend);
+    const again = new Promise<SoloStart>((resolve) => a.once('soloStart', resolve));
+    b.close();
+    const next = await again;
+    assert.notEqual(next.epoch, epoch);
+    assert.equal(next.checkpoint.actors.length, 4);
+    assert.equal(next.checkpoint.actors[0].player.id, a.id);
   }
 );

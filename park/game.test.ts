@@ -1,3 +1,4 @@
+import { Solo, SoloBatch } from './solo';
 // node -r ts-node/register/transpile-only --test park/game.test.ts
 import { targets, SkyTargets, skyLayout } from './targets';
 import assert from 'node:assert/strict';
@@ -488,4 +489,66 @@ test('visitors arrive gradually, jump across the floor and transform once per ro
   game.tick();
   assert.equal(game.state.reveals, 0);
   assert.equal(game.state.visitors.length, 1);
+});
+
+for (const special of [false, true])
+  test('solo steps match the server through delayed packets, destruction=' + special, () => {
+    const server = new Park(() => {}, special);
+    server.join('one', 0);
+    for (let n = 0; n < 120; n++) server.tick();
+    const packets: SoloBatch[] = [];
+    const events: ParkEvent[] = [];
+    const copy = (v: unknown) => JSON.parse(JSON.stringify(v));
+    const local = new Solo(
+      { epoch: 1, checkpoint: copy(server.checkpoint()) },
+      'one',
+      (e) => events.push(e),
+      (p) => packets.push(copy(p))
+    );
+    for (let i = 0; i < 1200; i++) {
+      local.input({
+        x: Math.sin(i * 0.01),
+        z: 0,
+        yaw: 0,
+        fire: i % 29 < 4,
+        jump: i % 91 === 0,
+        aim: { x: 0, y: 0.1, z: -1 },
+      });
+      local.advance([1 / 60, 1 / 120, 1 / 40, 1 / 60][i % 4]);
+      if (!i) {
+        assert.ok(events.some((e) => e.kind === 'shoot'));
+        assert.equal(server.state.shots.length, 0);
+      }
+      if (i % 60 === 59) {
+        local.flush();
+        for (const packet of packets.splice(0)) {
+          if (packet.steps) server.tick(packet.steps);
+          if (packet.input) server.input('one', packet.input);
+        }
+        assert.deepEqual(copy(local.game.checkpoint()), copy(server.checkpoint()));
+      }
+    }
+  });
+
+test('idle solo batches are compact and held movement survives idle timeout', () => {
+  const server = new Park(() => {});
+  server.join('one', 0);
+  const inputs: SoloBatch[] = [];
+  const solo = new Solo(
+    { epoch: 1, checkpoint: structuredClone(server.checkpoint()) },
+    'one',
+    () => {},
+    (batch) => inputs.push(batch)
+  );
+  const control = { x: 1, z: 0, yaw: 0, fire: false, jump: false, aim: { x: 0, y: 0, z: -1 } };
+  for (let i = 0; i < 120; i++) solo.advance(1 / 120, () => control);
+  solo.flush();
+  assert.ok(inputs.length <= 18);
+  assert.ok(inputs.filter((b) => b.input).length <= 5);
+  for (const packet of inputs) {
+    if (packet.steps) server.tick(packet.steps);
+    if (packet.input) server.input('one', packet.input);
+  }
+  assert.deepEqual(server.state, solo.game.state);
+  assert.ok(server.state.players[0].vx > 0);
 });
