@@ -70,9 +70,17 @@ export const starCount = (mask: number) => STARS.reduce((n, s) => n + Number(!!(
 
 // 'join' -> 'welcome', or 'full' if an invite room has eight humans.
 // 'input' at 30Hz while playing, 'wave' (no payload), 'color' (integer 0..7).
-export type Join = { room: string; color: number; solo?: boolean; exact?: boolean; password?: string };
+export type Join = {
+  room: string;
+  color: number;
+  solo?: boolean;
+  predict?: boolean;
+  exact?: boolean;
+  password?: string;
+};
 export type Welcome = { id: string; room: string; yaw: number };
 export type Input = {
+  seq?: number;
   x: number;
   z: number;
   yaw: number;
@@ -99,6 +107,8 @@ export type Player = Body & {
 };
 export type Visitor = Body & { index: number; yaw: number; remaining: number };
 export type Shot = Body & {
+  preview?: boolean;
+  serial: number;
   id: number;
   owner: string;
   color: number;
@@ -110,6 +120,21 @@ export function origin(p: Point & { size: number }): Point {
 
 // 'state' at 30Hz. Durations (party, dance) count down in seconds.
 // progress is the number of dances towards the next group party.
+// Everything needed to replay one player's controls. Scores, growth and
+// collisions with other players are resolved only by the room.
+export type Motor = {
+  input: Input;
+  jumpBuffer: number;
+  latePress: number;
+  poweredHeight: number;
+  gentle: boolean;
+  passive: number;
+  lastGold?: string;
+  fireBuffer?: Point;
+  fired: number;
+  bounces: number;
+  cooldown: number;
+};
 export type State = {
   expansionElapsed: number; // -1 before expansion, then seconds since the first 10× bunny
   players: Player[];
@@ -124,8 +149,8 @@ export type State = {
 // 'event' effects. id is the actor. For hit and dance it's the shooter,
 // target is the recipient, x/y/z is the impact. A wave is a free dance.
 export type ParkEvent = Point & { id: string; color: number } & (
-    | { kind: 'bounce'; boost: boolean; power: number } // power 0..1
-    | { kind: 'shoot'; shot: number }
+    | { kind: 'bounce'; serial: number; boost: boolean; power: number } // power 0..1
+    | { kind: 'shoot'; serial: number; shot: number }
     | { kind: 'reveal'; index: number; complete: boolean }
     | { kind: 'skyHit'; index: number }
     | { kind: 'star'; count: number }

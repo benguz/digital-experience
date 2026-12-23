@@ -7,7 +7,7 @@ import { io, Socket } from 'socket.io-client';
 import { targets } from './targets';
 import { attachPark } from './server';
 import type { SoloStart } from './solo';
-import { origin, State } from './protocol';
+import { origin, State, Motor } from './protocol';
 
 function snapshot(client: Socket, ready: (s: State) => boolean): Promise<State> {
   return new Promise((resolve) => {
@@ -113,7 +113,7 @@ test(
       await server.close();
     });
     const start = new Promise<SoloStart>((resolve) => a.once('soloStart', resolve));
-    a.emit('join', { room: 'pair', color: 0, solo: true });
+    a.emit('join', { room: 'pair', color: 0, solo: true, predict: true });
     const { epoch, checkpoint } = await start;
     assert.equal(checkpoint.actors.length, 4);
     let snapshots = 0;
@@ -126,12 +126,26 @@ test(
     a.emit('soloBatch', { epoch, steps: 4 });
     await new Promise((resolve) => setTimeout(resolve, 100));
     assert.equal(snapshots, 0);
-    const shared = new Promise<State>((resolve) => a.once('shared', resolve)),
+    const shared = new Promise<State>((resolve) =>
+        a.once('shared', (state: State, motor: Motor) => {
+          assert.ok(motor);
+          resolve(state);
+        })
+      ),
       friend = snapshot(b, (s) => s.players.length === 2);
     b.emit('join', { room: 'pair', color: 1, solo: true });
     const state = await shared;
     assert.ok(state.players[0].x > 0);
     assert.deepEqual(state, await friend);
+    const ack = new Promise<Motor>((resolve) => {
+      a.on('state', (_state: State, motor?: Motor) => {
+        if (motor?.input.seq === 42) resolve(motor);
+      });
+    });
+    a.emit('input', { seq: 42, x: 0, z: 0, yaw: 0, jump: true, fire: true, aim: { x: 0, y: 1, z: 0 } });
+    const motor = await ack;
+    assert.equal(motor.fired, 1);
+    assert.equal(motor.gentle, false);
     const again = new Promise<SoloStart>((resolve) => a.once('soloStart', resolve));
     b.close();
     const next = await again;

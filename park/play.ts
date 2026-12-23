@@ -1,3 +1,4 @@
+import type { Prediction } from './prediction';
 import { perform } from './dance';
 import * as T from 'three';
 import { names, palette } from './art';
@@ -376,7 +377,7 @@ export class Play {
       node.style.transform = 'translate3d(' + px + 'px,' + py + 'px,0) translate(-50%,-100%)';
     }
   }
-  update(t: number, dt: number) {
+  update(t: number, dt: number, prediction?: Prediction) {
     const s = this.state,
       me = s?.players.find((p) => p.id === this.id);
     if (!me || !s) return;
@@ -393,14 +394,21 @@ export class Play {
       const local = p.id === this.id;
       const pos = b.root.position;
       b.root.scale.setScalar(T.MathUtils.lerp(b.root.scale.x, p.size, ease(16, dt)));
-      desired.set(p.x + p.vx * lag, Math.max(0, p.y + p.vy * lag - 0.5 * GRAVITY * lag * lag), p.z + p.vz * lag);
+      const body = local && prediction?.player ? prediction.player : p;
+      const extrapolate = local && prediction ? prediction.lag : lag;
+      desired.set(
+        body.x + body.vx * extrapolate,
+        Math.max(0, body.y + body.vy * extrapolate - 0.5 * GRAVITY * extrapolate * extrapolate),
+        body.z + body.vz * extrapolate
+      );
+
       pos.lerp(desired, ease(local ? 39 : 22, dt));
-      const speed = Math.hypot(p.vx, p.vz);
+      const speed = Math.hypot(body.vx, body.vz);
       let yaw = p.yaw;
       if (local) {
         if (this.input.firing || now - this.lastShot < 340) {
           yaw = Math.atan2(this.aim.x, -this.aim.z);
-        } else if (speed > 0.54) yaw = Math.atan2(p.vx, -p.vz);
+        } else if (speed > 0.54) yaw = Math.atan2(body.vx, -body.vz);
       }
       if (p.dance) {
         yaw = this.input.yaw + Math.PI;
@@ -408,7 +416,7 @@ export class Play {
       }
       const heading = Math.PI - yaw;
       b.root.rotation.y += angleTo(b.root.rotation.y, heading) * ease(15, dt);
-      b.update(t, dt, p.vy, Math.min(1, speed / SPEED));
+      b.update(t, dt, body.vy, Math.min(1, speed / SPEED));
       if (p.dance > 0) {
         const duration = s.party ? PARTY_DURATION : DANCE_DURATION;
         const remaining = s.party || p.dance;
@@ -447,6 +455,15 @@ export class Play {
     }
     if (age > 7600) el('tip').hidden = true;
     if (age > 14000 || me.y > 2) el('controls').style.opacity = '0';
-    this.effects.update(t, dt, this.camera, s.shots, lag, s.party > 0, me);
+    this.effects.update(
+      t,
+      dt,
+      this.camera,
+      prediction?.shots(s.shots) ?? s.shots,
+      lag,
+      s.party > 0,
+      me,
+      prediction?.lag
+    );
   }
 }

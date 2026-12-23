@@ -18,6 +18,7 @@ import {
   Input,
   isBoost,
   MEGA_SIZE,
+  Motor,
   origin,
   parkEdge,
   ParkEvent,
@@ -50,22 +51,12 @@ const LINEAR_GAIN = (9 - EARLY_GAIN) / (SLOWDOWN_HITS - 16);
 const IDLE: Input = { x: 0, z: 0, yaw: 0, jump: false, fire: false, aim: { x: 0, y: 0, z: -1 } };
 
 type Buddy = { think: number; x: number; z: number; shoot: number; replies: number };
-type Actor = {
-  player: Player;
-  input: Input;
+export type Pilot = Motor & { player: Player };
+type Actor = Pilot & {
   buddy?: Buddy;
   idle: number;
-  jumpBuffer: number;
-  latePress: number;
-  poweredHeight: number;
-  gentle: boolean;
-  passive: number;
-  lastGold?: string;
-  fireBuffer?: Point;
   hits: number;
-  fired: number;
   lastHit: number;
-  cooldown: number;
   streakTime: number;
   encore: number;
   waveCooldown: number;
@@ -275,6 +266,35 @@ export class Park {
     };
   }
 
+  motor(id: string): Motor {
+    const {
+      input,
+      jumpBuffer,
+      latePress,
+      poweredHeight,
+      gentle,
+      passive,
+      lastGold,
+      fireBuffer,
+      fired,
+      bounces,
+      cooldown,
+    } = this.actors.get(id)!;
+    return {
+      input,
+      jumpBuffer,
+      latePress,
+      poweredHeight,
+      gentle,
+      passive,
+      lastGold,
+      fireBuffer,
+      fired,
+      bounces,
+      cooldown,
+    };
+  }
+
   join(id: string, color: number) {
     if (this.actors.has(id) || this.people >= COLORS) return false;
     // Remove their shots and any streaks aimed at them before placing the newcomer.
@@ -339,6 +359,7 @@ export class Park {
       cooldown: 0,
       hits: 0,
       fired: 0,
+      bounces: 0,
       lastHit: 0,
       streakTime: 0,
       encore: 0,
@@ -376,10 +397,7 @@ export class Park {
   input(id: string, data: Input) {
     const a = this.actors.get(id);
     if (!a) return;
-    // Capture taps even when down and up arrive between physics ticks.
-    if (data.jump && !a.input.jump) a.jumpBuffer = EARLY_WINDOW;
-    if (data.fire && !a.input.fire) a.fireBuffer = data.aim;
-    a.input = data;
+    capture(a, data);
     a.idle = 0;
   }
 
@@ -441,27 +459,17 @@ export class Park {
 
   private advance(a: Actor) {
     const p = a.player;
-    const u = a.input;
-    a.cooldown = countDown(a.cooldown);
+
     a.encore = countDown(a.encore);
     a.waveCooldown = countDown(a.waveCooldown);
     p.dance = countDown(p.dance);
     if (p.streak && (a.streakTime = countDown(a.streakTime)) === 0) endStreak(p);
-    p.yaw = u.yaw;
     const previousY = p.y;
-    const effort = travel(p, u, a.gentle, this.edge);
-    // A jump interrupts a small automatic hop immediately. A late press
-    // during a full jump is buffered until the mat catches the player.
-    if (p.y <= 0 || (a.gentle && (u.jump || a.jumpBuffer > 0))) this.rebound(a, effort);
-    else if (a.latePress > 0 && a.jumpBuffer > 0) {
-      // Cover the network trip for a tap made right as the mat springs
-      // back. Upgrade the current arc without spawning a second impact.
-      const height = a.poweredHeight + lift(p.size) * timingBonus(a.latePress, LATE_WINDOW);
-      p.vy = Math.sqrt(2 * GRAVITY * (height - p.y));
-      a.latePress = a.jumpBuffer = a.passive = 0;
+    const shot = advanceMotor(a, this.edge, this.pitch, this.nextShot + 1, this.emit);
+    if (shot) {
+      this.nextShot = shot.id;
+      this.hearts.push({ shot, age: 0, sequence: shot.serial });
     }
-    a.latePress = countDown(a.latePress);
-    a.jumpBuffer = countDown(a.jumpBuffer);
     if (!p.bot) {
       if (p.rainbow) p.rainbow = countDown(p.rainbow);
       const scale = this.pitch / TILE;
@@ -478,70 +486,6 @@ export class Park {
         this.emit({ ...at(p, { x, y: star.y, z }), kind: 'star', count: starCount(p.stars) });
       }
     }
-    if ((u.fire || a.fireBuffer !== undefined) && a.cooldown <= 0) {
-      a.cooldown = FIRE_INTERVAL - 0.0001;
-      this.shoot(a, a.fireBuffer ?? u.aim);
-      a.fireBuffer = undefined;
-    }
-  }
-
-  private rebound(a: Actor, effort: number) {
-    const p = a.player;
-    const jumping = a.input.jump || a.jumpBuffer > 0;
-    const tx = Math.round(p.x / this.pitch),
-      tz = Math.round(p.z / this.pitch);
-    const pad = isBoost(tx, tz) ? tx + ',' + tz : undefined;
-    // A fresh gold mat launches automatically. Standing still on the
-    // same one after a launch lets you settle without having to walk off.
-    const boost = pad !== undefined && (jumping || a.lastGold !== pad);
-    a.lastGold = pad;
-
-    // Measure incoming energy as equivalent height, correcting for the
-    // fraction of the simulation tick that ran past the trampoline.
-    const incoming = Math.max(0, p.y + (p.vy * p.vy) / (2 * GRAVITY));
-    const idle = idleHeight(p.size);
-    // Holding gives diminishing lift. Timing still adds the full bonus
-    // at any altitude, including when reactivating the same gold mat.
-    const scale = lift(p.size);
-    const gain = (4.5 * scale) / (1 + (incoming / (16 * scale)) ** 2);
-    const launch = scale * (pad !== undefined ? BOOST_HEIGHT : JUMP_HEIGHT);
-    a.poweredHeight = a.gentle ? launch : Math.max(launch, incoming + gain);
-    const timed = p.y <= 0 && a.jumpBuffer > 0 && (!a.gentle || boost);
-    let height: number;
-    if (boost || jumping) {
-      height = a.poweredHeight + (timed ? scale * timingBonus(a.jumpBuffer, EARLY_WINDOW) : 0);
-      a.passive = 0;
-    } else {
-      // Keep the first rebound lively even when the player releases every
-      // button. Successive idle contacts absorb progressively more energy.
-      if (effort > 0.1) a.passive = 0;
-      const restitution = Math.max(0.28, 0.9 - 0.18 * a.passive);
-      height = Math.max(idle + 0.45 * effort, incoming * restitution * restitution);
-      if (effort <= 0.1) ++a.passive;
-    }
-    a.gentle = height <= idle + 0.5;
-    a.latePress = !a.gentle && !timed && p.y <= 0 ? LATE_WINDOW : 0;
-    a.jumpBuffer = 0;
-    p.y = Math.max(0, p.y);
-    p.vy = Math.sqrt(2 * GRAVITY * (height - p.y));
-    this.emit({ ...at(p), kind: 'bounce', boost, power: Math.min(1, p.vy / FULL_FX_SPEED) });
-  }
-
-  private shoot(actor: Actor, aim: Point) {
-    const p = actor.player;
-    const length = Math.hypot(aim.x, aim.y, aim.z);
-    if (!length || !Number.isFinite(length)) return;
-    const shot: Shot = {
-      id: ++this.nextShot,
-      owner: p.id,
-      color: p.color,
-      ...origin(p),
-      vx: (aim.x / length) * HEART_SPEED,
-      vy: (aim.y / length) * HEART_SPEED,
-      vz: (aim.z / length) * HEART_SPEED,
-    };
-    this.hearts.push({ shot, age: 0, sequence: ++actor.fired });
-    this.emit({ ...at(p, shot), kind: 'shoot', shot: shot.id });
   }
 
   private fly(heart: Heart) {
@@ -697,4 +641,101 @@ export class Park {
       jump: !brain.replies && a.gentle && distance > 2 && p.y < 0.1 && this.random() < 0.045,
     };
   }
+}
+
+type Emit = (event: ParkEvent) => void;
+export function capture(a: Motor, data: Input) {
+  // Capture taps even when down and up arrive between physics ticks.
+  if (data.jump && !a.input.jump) a.jumpBuffer = EARLY_WINDOW;
+  if (data.fire && !a.input.fire) a.fireBuffer = data.aim;
+  a.input = data;
+}
+// Shared 60 Hz simulation for the local preview and authoritative room.
+// The preview only gets to move its own body and create cosmetic hearts.
+export function advanceMotor(a: Pilot, edge: number, pitch: number, nextShot: number, emit: Emit) {
+  const p = a.player,
+    u = a.input;
+  a.cooldown = countDown(a.cooldown);
+  p.yaw = u.yaw;
+
+  const effort = travel(p, u, a.gentle, edge);
+  // A jump interrupts a small automatic hop immediately. A late press
+  // during a full jump is buffered until the mat catches the player.
+  if (p.y <= 0 || (a.gentle && (u.jump || a.jumpBuffer > 0))) rebound(a, effort, pitch, emit);
+  else if (a.latePress > 0 && a.jumpBuffer > 0) {
+    // Cover the network trip for a tap made right as the mat springs
+    // back. Upgrade the current arc without spawning a second impact.
+    const height = a.poweredHeight + lift(p.size) * timingBonus(a.latePress, LATE_WINDOW);
+    p.vy = Math.sqrt(2 * GRAVITY * (height - p.y));
+    a.latePress = a.jumpBuffer = a.passive = 0;
+  }
+  a.latePress = countDown(a.latePress);
+  a.jumpBuffer = countDown(a.jumpBuffer);
+  if ((u.fire || a.fireBuffer !== undefined) && a.cooldown <= 0) {
+    a.cooldown = FIRE_INTERVAL - 0.0001;
+    const aim = a.fireBuffer ?? u.aim;
+    a.fireBuffer = undefined;
+    return shoot(a, aim, nextShot, emit);
+  }
+}
+
+function rebound(a: Pilot, effort: number, pitch: number, emit: Emit) {
+  const p = a.player;
+  const jumping = a.input.jump || a.jumpBuffer > 0;
+  const tx = Math.round(p.x / pitch),
+    tz = Math.round(p.z / pitch);
+  const pad = isBoost(tx, tz) ? tx + ',' + tz : undefined;
+  // A fresh gold mat launches automatically. Standing still on the
+  // same one after a launch lets you settle without having to walk off.
+  const boost = pad !== undefined && (jumping || a.lastGold !== pad);
+  a.lastGold = pad;
+
+  // Measure incoming energy as equivalent height, correcting for the
+  // fraction of the simulation tick that ran past the trampoline.
+  const incoming = Math.max(0, p.y + (p.vy * p.vy) / (2 * GRAVITY));
+  const idle = idleHeight(p.size);
+  // Holding gives diminishing lift. Timing still adds the full bonus
+  // at any altitude, including when reactivating the same gold mat.
+  const scale = lift(p.size);
+  const gain = (4.5 * scale) / (1 + (incoming / (16 * scale)) ** 2);
+  const launch = scale * (pad !== undefined ? BOOST_HEIGHT : JUMP_HEIGHT);
+  a.poweredHeight = a.gentle ? launch : Math.max(launch, incoming + gain);
+  const timed = p.y <= 0 && a.jumpBuffer > 0 && (!a.gentle || boost);
+  let height: number;
+  if (boost || jumping) {
+    height = a.poweredHeight + (timed ? scale * timingBonus(a.jumpBuffer, EARLY_WINDOW) : 0);
+    a.passive = 0;
+  } else {
+    // Keep the first rebound lively even when the player releases every
+    // button. Successive idle contacts absorb progressively more energy.
+    if (effort > 0.1) a.passive = 0;
+    const restitution = Math.max(0.28, 0.9 - 0.18 * a.passive);
+    height = Math.max(idle + 0.45 * effort, incoming * restitution * restitution);
+    if (effort <= 0.1) ++a.passive;
+  }
+  a.gentle = height <= idle + 0.5;
+  a.latePress = !a.gentle && !timed && p.y <= 0 ? LATE_WINDOW : 0;
+  a.jumpBuffer = 0;
+  p.y = Math.max(0, p.y);
+  p.vy = Math.sqrt(2 * GRAVITY * (height - p.y));
+  emit({ ...at(p), kind: 'bounce', serial: ++a.bounces, boost, power: Math.min(1, p.vy / FULL_FX_SPEED) });
+}
+
+function shoot(actor: Pilot, aim: Point, nextShot: number, emit: Emit) {
+  const p = actor.player;
+  const length = Math.hypot(aim.x, aim.y, aim.z);
+  if (!length || !Number.isFinite(length)) return;
+  const shot: Shot = {
+    id: nextShot,
+    serial: ++actor.fired,
+    owner: p.id,
+    color: p.color,
+    ...origin(p),
+    vx: (aim.x / length) * HEART_SPEED,
+    vy: (aim.y / length) * HEART_SPEED,
+    vz: (aim.z / length) * HEART_SPEED,
+  };
+
+  emit({ ...at(p, shot), kind: 'shoot', serial: shot.serial, shot: shot.id });
+  return shot;
 }

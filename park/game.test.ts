@@ -1,3 +1,4 @@
+import { Prediction } from './prediction';
 import { Solo, SoloBatch } from './solo';
 // node -r ts-node/register/transpile-only --test park/game.test.ts
 import { targets, SkyTargets, skyLayout } from './targets';
@@ -517,7 +518,7 @@ for (const special of [false, true])
       local.advance([1 / 60, 1 / 120, 1 / 40, 1 / 60][i % 4]);
       if (!i) {
         assert.ok(events.some((e) => e.kind === 'shoot'));
-        assert.equal(server.state.shots.length, 0);
+        assert.equal(server.state.shots.filter((s) => s.owner === 'one').length, 0);
       }
       if (i % 60 === 59) {
         local.flush();
@@ -551,4 +552,72 @@ test('idle solo batches are compact and held movement survives idle timeout', ()
   }
   assert.deepEqual(server.state, solo.game.state);
   assert.ok(server.state.players[0].vx > 0);
+});
+
+test('local tap predicts the next physics step and confirmation never double plays it', () => {
+  const { game, player, events } = setup();
+  game.join('friend', 1);
+  const effects: ParkEvent[] = [];
+  const prediction = new Prediction('one', (e) => effects.push(e));
+  const sync = () => prediction.reconcile(game.state, game.motor('one'));
+  sync();
+  const press = prediction.input({ x: 1, z: 0, yaw: 0, jump: true, fire: true, aim: { x: 0, y: 1, z: 0 } });
+  const release = prediction.input({ ...press, jump: false, fire: false });
+  prediction.advance(1 / 60);
+  assert.ok(prediction.player!.x > player().x);
+  assert.ok(prediction.player!.vy > player().vy);
+  assert.equal(game.state.shots.length, 0);
+  assert.equal(prediction.shots([]).length, 1);
+  sync(); // input packet still in flight
+  assert.equal(prediction.shots([]).length, 1);
+  game.input('one', press);
+  game.input('one', release);
+  game.tick();
+  for (const event of events) prediction.event(event);
+  sync();
+  assert.equal(effects.filter((e) => e.kind === 'shoot').length, 1);
+  assert.equal(effects.filter((e) => e.kind === 'bounce' && e.id === 'one').length, 1);
+  assert.equal(prediction.shots(game.state.shots).length, 1);
+  assert.equal(prediction.player!.x, player().x);
+  assert.equal(prediction.player!.y, player().y);
+});
+
+test('delayed controls, missing snapshots and midair growth reconcile without inventing hits', () => {
+  const { game, player, events } = setup();
+  game.join('friend', 1);
+  game.join('third', 2);
+  const seen: ParkEvent[] = [];
+  const pred = new Prediction('one', (e) => seen.push(e));
+  const sync = () => pred.reconcile(game.state, game.motor('one'));
+  sync();
+  const queue: { at: number; input: Input }[] = [];
+  let sent = 0;
+  for (let frame = 0; frame < 240; frame++) {
+    const input = pred.input({
+      x: frame < 30 ? 0.55 : 0,
+      z: 0,
+      yaw: 0,
+      jump: frame === 1,
+      fire: frame < 60,
+      aim: { x: 0, y: 1, z: 0 },
+    });
+    queue.push({ at: frame + 2 + (frame % 5 === 2 ? 1 : 0), input });
+    while (queue[0]?.at <= frame) game.input('one', queue.shift()!.input);
+    pred.advance(1 / 30);
+    if (frame === 8) {
+      assert.ok(player().y > 0);
+      player().size = 2;
+      assert.equal(pred.player!.size, 1);
+    }
+    game.tick();
+    if (frame % 7 !== 0 && !(frame >= 45 && frame < 56)) sync();
+    if (frame === 8) assert.equal(pred.player!.size, 2);
+    while (sent < events.length) pred.event(events[sent++]);
+    const shots = pred.shots(game.state.shots).filter((s) => s.owner === 'one');
+    assert.equal(shots.length, new Set(shots.map((s) => s.serial)).size);
+    assert.equal(player().score, 0);
+  }
+  assert.equal(seen.filter((e) => e.kind === 'shoot').length, events.filter((e) => e.kind === 'shoot').length);
+  assert.equal(seen.filter((e) => e.kind === 'hit').length, 0);
+  assert.ok(Math.abs(pred.player!.x - player().x) < 0.05);
 });

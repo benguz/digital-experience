@@ -110,6 +110,7 @@ const forward = new T.Vector3(),
 const basis = new T.Matrix4();
 
 class Comet {
+  private catchingUp = false;
   readonly node = new T.Group();
   private face = group(this.node);
   private toy: T.Mesh;
@@ -184,6 +185,16 @@ class Comet {
     if (first) {
       this.distance = this.emitted = 0;
       p.copy(at.position);
+    }
+    // When a confirmation arrives behind its preview, let the server
+    // projectile catch up along its path instead of reversing the trail.
+    if (first) this.catchingUp = false;
+    if (shot.preview) this.catchingUp = true;
+    if (this.catchingUp && !shot.preview) {
+      forward.set(shot.vx, shot.vy, shot.vz).normalize();
+      const gap = forward.dot(p) - forward.dot(at.position);
+      if (gap > 0) at.position.addScaledVector(forward, gap);
+      else this.catchingUp = false;
     }
     this.prev.copy(p);
     p.lerp(at.position, 1 - Math.exp(-dt * 45));
@@ -354,17 +365,36 @@ export class Effects {
       );
     }
   }
-  update(t: number, dt: number, camera: T.Camera, shots: Shot[], lag: number, party: boolean, me: Point) {
-    for (const [id, s] of this.shots) if (!shots.some((h) => h.id === id)) this.recycle(s, id);
+  update(
+    t: number,
+    dt: number,
+    camera: T.Camera,
+    shots: Shot[],
+    lag: number,
+    party: boolean,
+    me: Point & { id: string },
+    previewLag?: number
+  ) {
+    // My projectiles keep one trail when their server IDs arrive.
+    const key = (h: Shot) => (h.owner === me.id && h.serial ? -h.serial : h.id);
+    for (const [id, s] of this.shots) if (!shots.some((h) => key(h) === id)) this.recycle(s, id);
     for (const h of shots) {
-      const old = this.shots.get(h.id);
+      const old = this.shots.get(key(h));
       const style = h.id % paints.length;
       const m = old || this.freeShots[style].pop() || new Comet(style);
       if (!old) {
         this.node.add(m.node);
-        this.shots.set(h.id, m);
+        this.shots.set(key(h), m);
       }
-      m.update(h, camera, t, dt, lag, this, !old);
+      m.update(
+        h,
+        camera,
+        t,
+        dt,
+        h.owner === me.id && h.preview && previewLag !== undefined ? previewLag : lag,
+        this,
+        !old
+      );
     }
     if (party) {
       this.count += dt * 67;

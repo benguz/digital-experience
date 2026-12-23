@@ -19,10 +19,12 @@ const join = z.object({
     .default('public'),
   color: color.default(0),
   password: z.string().max(128).optional(),
+  predict: z.boolean().default(false),
   solo: z.boolean().default(false),
   exact: z.boolean().default(false),
 });
 const input = z.object({
+  seq: z.number().int().nonnegative().safe().optional(),
   x: z.number().finite().min(-1).max(1),
   z: z.number().finite().min(-1).max(1),
   yaw: z.number().finite(),
@@ -54,14 +56,24 @@ export function attachPark(io: Server) {
     client.emit('soloStart', { epoch, checkpoint: game.checkpoint() });
   }
   function share(room: string, game: Park) {
-    if (solos.delete(room)) ns.to(channel(room)).emit('shared', game.state);
+    const previous = solos.get(room);
+    if (!previous) return;
+    solos.delete(room);
+    const host = ns.sockets.get(previous.id);
+    host?.emit('shared', game.state, host.data.predict ? game.motor(previous.id) : undefined);
   }
 
   const loop = setInterval(() => {
     for (const [room, park] of rooms) {
       if (solos.has(room)) continue;
       park.tick();
-      ns.to(channel(room)).volatile.emit('state', park.state);
+      const state = park.state;
+      // Acknowledgements and held controls belong only to their sender.
+      for (const player of state.players) {
+        if (player.bot) continue;
+        const client = ns.sockets.get(player.id);
+        client?.volatile.emit('state', state, client.data.predict ? park.motor(player.id) : undefined);
+      }
     }
   }, 1000 / 30);
   loop.unref();
@@ -122,6 +134,7 @@ export function attachPark(io: Server) {
         socket.emit('full');
         return;
       }
+      socket.data.predict = choice.data.predict;
       socket.data.solo = choice.data.solo;
       share(room, game);
       park = game;
@@ -130,7 +143,7 @@ export function attachPark(io: Server) {
       const yaw = state.players.find((p) => p.id === socket.id)!.yaw;
       const welcome: Welcome = { id: socket.id, room: room.slice(prefix.length), yaw };
       socket.emit('welcome', welcome);
-      socket.emit('state', state);
+      socket.emit('state', state, socket.data.predict && game.people > 1 ? game.motor(socket.id) : undefined);
       startSolo(room, game);
     });
 

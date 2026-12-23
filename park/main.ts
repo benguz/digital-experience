@@ -1,3 +1,4 @@
+import { Prediction } from './prediction';
 import { Solo, type SoloStart } from './solo';
 import { newRoom, readRoom, roomLink } from './rooms';
 import * as T from 'three';
@@ -9,7 +10,7 @@ import { Play } from './play';
 import { floral } from './wardrobe';
 import { ParkSound } from './sound';
 import { names, palette } from './art';
-import type { ParkEvent, State, Welcome } from './protocol';
+import type { Motor, ParkEvent, State, Welcome } from './protocol';
 
 const el = (id: string) => document.getElementById(id)!;
 const panel = el('panel') as HTMLDialogElement;
@@ -23,6 +24,7 @@ const title = new Title(scene, camera, arena);
 const sound = new ParkSound();
 const socket = io('/park', { autoConnect: false });
 let solo: Solo | undefined;
+let prediction: Prediction | undefined;
 const controls = new Controls(send, () => {
   if (!socket.connected) return;
   solo?.flush();
@@ -210,7 +212,10 @@ function resize() {
 function send() {
   if (!socket.connected || !playing || !play.id) return;
   if (solo) solo.input(play.read());
-  else socket.emit('input', play.read());
+  else {
+    const input = play.read();
+    socket.emit('input', prediction ? prediction.input(input) : input);
+  }
 }
 function leave() {
   password = undefined;
@@ -219,6 +224,7 @@ function leave() {
   joining = playing = false;
   controls.active = false;
   controls.reset();
+  prediction = undefined;
   solo = undefined;
   socket.disconnect();
   play.clear();
@@ -243,7 +249,9 @@ function joinPark() {
   toast('Joining the park…', 0);
   socket.connect();
 }
-socket.on('connect', () => socket.emit('join', { room, color, exact: exact || playing, password, solo: true }));
+socket.on('connect', () =>
+  socket.emit('join', { room, color, exact: exact || playing, password, solo: true, predict: true })
+);
 socket.on('locked', (limited: boolean) => {
   leave();
   gate(limited ? 'Too many tries. Wait 30 seconds.' : 'That password didn’t match. Try again.');
@@ -268,10 +276,14 @@ socket.on('welcome', ({ id, room: actual, yaw }: Welcome) => {
   sound.setPlaying(true);
   sound.play('join');
 });
-function snapshot(state: State) {
+function snapshot(state: State, motor?: Motor) {
   if (!playing) return;
   const wardrobeOpen = panel.open && !el('wardrobe').hidden;
   const previous = wardrobeOpen ? play.state?.players.map((p) => p.color).join(',') : '';
+  if (motor) {
+    prediction ??= new Prediction(play.id, (e) => play.event(e));
+    prediction.reconcile(state, motor);
+  } else prediction = undefined;
   play.snapshot(state);
   if (wardrobeOpen && previous !== state.players.map((p) => p.color).join(',')) refreshColors();
   const mine = state.players.find((p) => p.id === play.id);
@@ -293,13 +305,16 @@ socket.on('soloStart', (start: SoloStart) => {
   snapshot(solo.game.state);
   solo.input(play.read());
 });
-socket.on('shared', (state: State) => {
+socket.on('shared', (state: State, motor?: Motor) => {
+  prediction = undefined;
   solo = undefined;
-  snapshot(state);
+  snapshot(state, motor);
   send();
 });
 socket.on('event', (e: ParkEvent) => {
-  if (playing) play.event(e);
+  if (!playing) return;
+  if (prediction) prediction.event(e);
+  else play.event(e);
 });
 socket.on('full', () => {
   leave();
@@ -315,6 +330,7 @@ socket.on('connect_error', () => {
   }
 });
 socket.on('disconnect', () => {
+  prediction = undefined;
   solo = undefined;
   if (playing) {
     controls.reset();
@@ -347,7 +363,8 @@ function frame(ms: number) {
     if (solo) {
       if (solo.advance(dt, sampleControls)) snapshot(solo.game.state);
     }
-    play.update(t, dt);
+    prediction?.advance(dt);
+    play.update(t, dt, prediction);
     if (!solo && ms - lastInput >= 31) {
       send();
       lastInput = ms;
