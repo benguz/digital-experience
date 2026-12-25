@@ -97,57 +97,182 @@ export function moonBear(parent: T.Group) {
   return { root };
 }
 
-export function jelly(parent: T.Group) {
+// A floating sea otter cradles a fluted shell against its belly.
+export function otter(parent: T.Group) {
   const root = group(parent),
+    head = group(root, -0.84, 0.41, 0.03);
+  head.rotation.z = 0.19;
+  const fur = '#955434',
+    cocoa = '#603633',
+    sand = '#ffe1ad',
     s = new Scenery();
-  s.add(ball, '#ffa1d8', 0, 0.45, 0, 1.06, 0.93, 0.975);
-  for (let i = 0; i < 10; i++) {
-    const a = (i * Math.PI) / 5;
-    s.add(
-      ball,
-      i % 2 ? '#ff85c4' : '#ffc7fc',
-      0.843 * Math.cos(a),
-      0.066,
-      0.799 * Math.sin(a),
-      0.322,
-      0.289,
-      0.311
-    );
+  for (const d of [-1, 1]) {
+    s.add(ball, fur, 0.637 * d, 0.393, -0.09, 0.2, 0.191, 0.157);
+    s.add(bead, cocoa, 0.648 * d, 0.4, 0.028, 0.112, 0.107, 0.056);
   }
-  face(s, 0.269, 0.55, 0.946);
-  s.add(smallHeart, cream, 0, 0.362, 0.987, 0.239);
-  s.add(ball, cream, -0.441, 1.018, 0.556, 0.16, 0.085, 0.047, -0.62, -0.55, 0.34);
-  s.finish(root);
-  const skirt = group(root),
-    ribbons = new Scenery();
-  for (let i = 0; i < 8; i++) {
-    const a = (i * Math.PI) / 4;
-    for (let k = 0; k < 10; k++) {
-      const u = a + 0.44 * Math.sin(k * 0.65 + a);
-      ribbons.add(
-        bead,
-        k % 2 ? '#dbafff' : frost,
-        0.689 * Math.cos(u),
-        -0.19 - k * 0.143,
-        0.689 * Math.sin(u),
-        0.092
-      );
+  s.add(ball, fur, 0, 0, 0, 0.839, 0.745, 0.704);
+  s.add(ball, '#eeb274', 0, -0.074, 0.175, 0.789, 0.643, 0.594);
+  for (const d of [-1, 1]) {
+    s.add(ball, sand, 0.16 * d, -0.174, 0.69, 0.225, 0.164, 0.124);
+    s.add(bead, ink, d * 0.319, 0.054, 0.716, 0.06, 0.076, 0.041);
+    s.add(bead, cream, d * 0.319 - 0.012, 0.08, 0.753, 0.017);
+    s.add(bead, '#ff9187', d * 0.49, -0.062, 0.638, 0.096, 0.047, 0.042, 0, d * 0.58);
+    for (const i of [-1, 0, 1]) {
+      s.add(bead, cocoa, d * 0.227, -0.166 + 0.044 * i, 0.812, 0.012);
+      s.add(bead, cream, d * 0.547, -0.185 + i * 0.084, 0.69, 0.232, 0.012, 0.011, 0, d * 0.39, d * i * 0.19);
     }
-    ribbons.add(
-      smallSpark,
-      '#ffed93',
-      0.689 * Math.cos(a + 0.44 * Math.sin(5.85 + a)),
-      -1.643,
-      0.689 * Math.sin(a + 0.44 * Math.sin(5.85 + a)),
-      0.49
+  }
+  s.add(ball, ink, 0, -0.068, 0.819, 0.128, 0.085, 0.072);
+  s.add(bead, '#fff5e1', -0.033, -0.04, 0.885, 0.032, 0.013, 0.008);
+  s.finish(head);
+  const body = new Scenery();
+  body.add(ball, fur, 0.23, -0.425, -0.09, 1.31, 0.659, 0.631);
+  body.add(ball, '#e9ac6a', 0.31, -0.32, 0.071, 1.047, 0.595, 0.541);
+  body.add(ball, fur, 1.372, -0.799, -0.28, 0.979, 0.198, 0.251, 0, 0.15, -0.13);
+  for (const d of [-1, 1]) {
+    body.add(ball, cocoa, 0.095 + d * 0.329, -0.096, 0.528, 0.158, 0.288, 0.171, 0, 0, -d * 0.48);
+  }
+  for (let i = -3; i <= 3; i++) {
+    const a = i * 0.293;
+    body.add(
+      ball,
+      i % 2 ? '#ff839b' : '#ffb8b3',
+      0.095 + 0.256 * Math.sin(a),
+      -0.127 + 0.317 * Math.cos(a),
+      0.514,
+      0.102,
+      0.348,
+      0.108,
+      0,
+      0,
+      -a
     );
   }
-  ribbons.finish(skirt);
+  body.add(bead, cream, 0.095, -0.022, 0.634, 0.111);
+  body.finish(root);
+  const feet = [-1, 1].map((d) => {
+    const foot = group(root, 1.137, -0.466, d * 0.277),
+      paws = new Scenery();
+    paws.add(ball, cocoa, 0.214, 0.287, 0, 0.192, 0.41, 0.193, 0, 0, -0.54);
+    for (let j = -1; j <= 1; j++)
+      paws.add(bead, cocoa, 0.394 + j * 0.079, 0.598 - j * 0.05, 0, 0.095, 0.115, 0.166, 0, 0, -0.54);
+    paws.finish(foot);
+    return foot;
+  });
   return {
     root,
     animate(t: number) {
-      skirt.rotation.y = 0.36 * Math.sin(t * 2);
-      skirt.scale.y = 1 + 0.143 * Math.cos(t * 2);
+      head.rotation.z = 0.19 + 0.093 * Math.sin(t * 2);
+      feet[0].rotation.z = 0.324 * Math.sin(4 * t);
+      feet[1].rotation.z = -feet[0].rotation.z;
+    },
+  };
+}
+
+// The ball rolls from side to side on the seal's nose.
+export function seal(parent: T.Group) {
+  const root = group(parent),
+    s = new Scenery(),
+    ivory = '#fffbef';
+  s.add(ball, ivory, 0, -0.43, 0, 0.78, 0.78, 0.69);
+  s.add(ball, ivory, 0, 0.19, 0.07, 0.94, 0.76, 0.79);
+  for (const d of [-1, 1]) {
+    s.add(ball, '#ccedff', d * 0.79, -0.48, 0, 0.24, 0.53, 0.27, 0, 0, d * 0.92);
+    s.add(ball, '#ccedff', d * 0.24, -1.12, -0.21, 0.21, 0.44, 0.2, 0, 0, d * 1.04);
+    s.add(ball, '#e0f5ff', d * 0.119, 0.09, 0.823, 0.158, 0.13, 0.084);
+    for (const k of [-1, 1])
+      s.add(bead, night, d * 0.35, 0.084 + k * 0.046, 0.855, 0.126, 0.009, 0.011, 0, 0, d * k * 0.19);
+  }
+  face(s, 0.32, 0.28, 0.812);
+  s.add(bead, ink, 0, 0.193, 0.905, 0.089, 0.058, 0.038);
+  s.add(ball, '#ff7598', 0, -0.344, 0, 0.81, 0.125, 0.69);
+  s.finish(root);
+  const pivot = group(root, 0, 0.84, 0.19),
+    toy = group(pivot, 0, 0.61);
+  const stripe = new T.SphereGeometry(0.6, 10, 28, 0, Math.PI / 3 + 0.002);
+  const b = new Scenery();
+  for (let i = 0; i < 6; i++)
+    b.add(stripe, [pink, cream, gold, cream, frost, cream][i], 0, 0, 0, 1, 1, 1, 0, (i * Math.PI) / 3);
+  b.add(bead, cream, 0, 0.59, 0, 0.12, 0.03, 0.12);
+  b.finish(toy, 0.45);
+  return {
+    root,
+    animate(t: number) {
+      pivot.rotation.z = 0.31 * Math.sin(t * 2);
+      toy.rotation.y = t * 1.8;
+      toy.rotation.z = -pivot.rotation.z * 1.9;
+    },
+  };
+}
+
+export function axolotl(parent: T.Group) {
+  const root = group(parent),
+    s = new Scenery();
+  s.add(ball, '#ffadcc', 0, -0.42, -0.24, 0.62, 0.74, 0.62);
+  s.add(ball, '#ffecdc', 0, -0.51, 0.063, 0.48, 0.53, 0.4);
+  s.add(ball, '#ffc5df', 0, 0.25, 0, 1.03, 0.74, 0.72);
+  face(s, 0.38, 0.29, 0.687);
+  const smile = new T.TorusGeometry(0.122, 0.019, 8, 20, Math.PI);
+  s.add(smile, ink, 0, 0.203, 0.723, 1, 0.62, 1, 0, 0, Math.PI);
+  const gills = [-1, 1].map((d) => {
+    s.add(ball, '#ff9abd', d * 0.41, -0.98, -0.05, 0.225, 0.184, 0.29);
+    s.add(ball, '#ffa6d6', d * 0.49, -0.43, 0.36, 0.155, 0.36, 0.179, 0, 0, -d * 0.63);
+    const g = group(root, d * 0.8, 0.25),
+      plumes = new Scenery();
+    for (let i = -1; i <= 1; i++) {
+      plumes.add(ball, '#ff508b', d * 0.36, i * 0.37, 0, 0.49, 0.145, 0.134, 0, 0, d * i * 0.64);
+      plumes.add(bead, '#ff9d84', d * 0.61, i * 0.55, 0.06, 0.183, 0.085, 0.092, 0, 0, d * i * 0.64);
+    }
+    plumes.finish(g);
+    return g;
+  });
+  s.add(smallHeart, pink, 0, -0.53, 0.485, 0.68);
+  s.finish(root);
+  return {
+    root,
+    animate(t: number) {
+      gills[0].rotation.z = 0.19 * Math.sin(t * 4);
+      gills[1].rotation.z = -gills[0].rotation.z;
+    },
+  };
+}
+
+export function manta(parent: T.Group) {
+  const root = group(parent),
+    s = new Scenery(),
+    blue = '#5766cf';
+  s.add(ball, blue, 0, 0.05, 0, 0.9, 0.54, 1.23);
+  s.add(ball, '#bdffff', 0, -0.15, 0.025, 0.86, 0.415, 1.21);
+  face(s, 0.31, 0.038, 1.16);
+  s.add(ball, blue, 0, 0, -1.63, 0.088, 0.078, 1.13);
+  s.add(smallSpark, '#ffe56f', 0, 0, -2.71, 0.77);
+  const fins = [-1, 1].map((d) => {
+    s.add(ball, blue, d * 0.58, 0.05, 0.95, 0.16, 0.17, 0.47, -0.23, d * 0.34);
+    const wing = group(root, d * 0.54),
+      w = new Scenery();
+    w.add(ball, blue, 0.59 * d, 0, 0, 1, 0.188, 0.756, 0, d * 0.39);
+    w.add(ball, '#7d8bff', 1.28 * d, 0.02, -0.37, 0.79, 0.124, 0.32, 0, d * 0.53);
+    for (let i = 0; i < 4; i++)
+      w.add(
+        smallSpark,
+        i % 2 ? frost : '#fff199',
+        d * (0.44 + i * 0.316),
+        0.185 - i * 0.018,
+        0.12 - i * 0.155,
+        0.34,
+        0.44,
+        0.34,
+        -Math.PI / 2
+      );
+    w.finish(wing);
+    return wing;
+  });
+  s.finish(root);
+  return {
+    root,
+    animate(t: number) {
+      fins[0].rotation.z = 0.49 * Math.sin(t * 2.2);
+      fins[1].rotation.z = -fins[0].rotation.z;
     },
   };
 }

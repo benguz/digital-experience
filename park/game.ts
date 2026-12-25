@@ -1,5 +1,5 @@
 import { complete, revealContact, Visitors } from './reveals';
-import { SkyTargets, targets } from './targets';
+import { SkyTargets, targets, SWIM_STEPS } from './targets';
 import { clamp, STEP, travel, wall } from './motion';
 import {
   DUET,
@@ -38,11 +38,15 @@ import {
   STREAK,
   TILE,
   STARS,
+  STAR_SIZE,
+  STAR_BOB,
   tilePitch,
   starCount,
 } from './protocol';
 
 const HEART_RADIUS = 0.27;
+const EAR_CENTER = 1.69;
+const EAR_HALF_HEIGHT = 0.36;
 const BOOST_HEIGHT = 10;
 // Sublinear lift keeps giant players controllable. Apply it to new energy
 // only, so previous rebounds never compound the multiplier.
@@ -174,8 +178,8 @@ function impactTime(h: Shot, p: Player) {
   return Math.min(
     oval(dx, 0.4, dz, 0.37, 0.41),
     oval(dx, 1.04, dz, 0.54, 0.5),
-    oval(dx + ex, 1.69, dz + ez, 0.14, 0.36),
-    oval(dx - ex, 1.69, dz - ez, 0.14, 0.36)
+    oval(dx + ex, EAR_CENTER, dz + ez, 0.14, EAR_HALF_HEIGHT),
+    oval(dx - ex, EAR_CENTER, dz - ez, 0.14, EAR_HALF_HEIGHT)
   );
 }
 
@@ -186,6 +190,7 @@ export class Park {
   private actors = new Map<string, Actor>();
   private hearts: Heart[] = [];
   private sky = new SkyTargets();
+  private swims?: Record<number, number>;
   private skyHits = targets.map(() => 0);
   private nextShot = 0;
   private party = 0;
@@ -221,6 +226,7 @@ export class Park {
   checkpoint() {
     return {
       step: this.step,
+      swims: this.swims,
       actors: [...this.actors.values()],
       hearts: this.hearts,
       skySizes: this.sky.sizes,
@@ -246,7 +252,7 @@ export class Park {
     game.edge = parkEdge(game.expansionElapsed);
     game.pitch = tilePitch(game.expansionElapsed);
     game.sky.sizes = skySizes;
-    game.sky.update(game.expansionElapsed);
+    game.sky.update(game.expansionElapsed, game.swims, game.step);
     return game;
   }
 
@@ -273,6 +279,7 @@ export class Park {
   get state(): State {
     return {
       step: this.step,
+      swims: this.swims,
       players: Array.from(this.actors.values(), (a) => a.player),
       reveals: this.reveals,
       visitors: this.visitors?.active,
@@ -505,8 +512,8 @@ export class Park {
     const players = Array.from(this.actors.values(), (a) => a.player);
     const humans = players.filter((p) => !p.bot);
     if (!humans.length) return;
-    this.step += steps;
     for (let step = 0; step < steps; step++) {
+      this.step++;
       if (this.expansionElapsed >= 0 && this.expansionElapsed < EXPANSION_DURATION) {
         this.expansionElapsed = Math.min(EXPANSION_DURATION, this.expansionElapsed + STEP);
         this.edge = parkEdge(this.expansionElapsed);
@@ -542,7 +549,16 @@ export class Park {
         }
       }
       for (const p of humans) if (p.partner && p.id < p.partner) this.spin(p, this.actors.get(p.partner)!.player);
-      this.sky.update(this.expansionElapsed);
+      if (this.swims) {
+        for (const key in this.swims) {
+          if (this.step - this.swims[key] >= SWIM_STEPS) {
+            const next = { ...this.swims };
+            delete next[key];
+            this.swims = Object.keys(next).length ? next : undefined;
+          }
+        }
+      }
+      this.sky.update(this.expansionElapsed, this.swims, this.step);
       this.hearts = this.hearts.filter((h) => this.fly(h));
     }
   }
@@ -575,11 +591,14 @@ export class Park {
       }
       if (p.rainbow) p.rainbow = countDown(p.rainbow);
       const scale = this.pitch / TILE;
-      // Sweep vertically so even a very fast descent can catch a star.
+      // Sweep the full standing hitbox, including ear tips, across this step.
+      // The pickup includes the bobbing star itself, not just its centre.
+      const radius = STAR_SIZE * 0.5 * scale + STAR_BOB;
+      const bottom = Math.min(previousY, p.y) - radius;
+      const top = Math.max(previousY, p.y) + (EAR_CENTER + EAR_HALF_HEIGHT) * p.size + radius;
       for (const star of STARS) {
         if (p.stars & star.bit) continue;
-        if (star.y < Math.min(p.y, previousY) - 0.25 || star.y > Math.max(p.y, previousY) + 2 * p.size + 0.25)
-          continue;
+        if (star.y < bottom || star.y > top) continue;
         const x = star.x * scale,
           z = star.z * scale;
         if (Math.hypot(x - p.x, z - p.z) > 1.56 * scale + 0.56 * p.size) continue;
@@ -613,7 +632,10 @@ export class Park {
       // Large scenery starts out several times taller than a player.
       // Keep growing without letting a short volley swallow the court.
       const kind = targets[index].kind;
-      if (kind === 'jelly' || kind === 'planet' || kind === 'whale')
+      // Repeated hits grow the whale without restarting its swim mid-stroke.
+      if (kind === 'whale' && this.swims?.[index] === undefined)
+        this.swims = { ...this.swims, [index]: this.step };
+      if (kind === 'otter' || kind === 'planet' || kind === 'whale')
         owner.player.rainbow = Math.max(owner.player.rainbow, 9);
       if (kind === 'penguin' || kind === 'bear') {
         owner.player.routine = kind === 'penguin' ? 1 : 3;

@@ -1,9 +1,9 @@
-import { penguin, moonBear, jelly } from './polar';
+import { seal, axolotl, manta, penguin, moonBear, otter } from './polar';
 import * as T from 'three';
 import { CloudAngel } from './angel';
 import { RocketPup } from './rocket';
 import { cream, group, ink, Scenery, smallSpark } from './art';
-import { islands, skyLayout } from './targets';
+import { islands, skyLayout, type SkyTargets } from './targets';
 import { skyWhale, kittenShip, cloudCastle } from './islands';
 
 // Three bright points anchor the heart. Fainter stars trace the two arcs.
@@ -86,10 +86,16 @@ export class SkyIslands {
     const root = (this.root = group(parent));
     this.landmarks = islands.map(({ kind }) => {
       switch (kind) {
+        case 'seal':
+          return seal(root);
+        case 'axolotl':
+          return axolotl(root);
+        case 'manta':
+          return manta(root);
         case 'penguin':
           return penguin(root);
-        case 'jelly':
-          return jelly(root);
+        case 'otter':
+          return otter(root);
         case 'bear':
           return moonBear(root);
         case 'angel': {
@@ -127,37 +133,54 @@ export class SkyIslands {
       }
       o.material = materials.get(original);
     });
-    const stars = new Scenery();
+
     const speck = new T.OctahedronGeometry(0.5);
     this.glints = group(root);
-    for (let i = 0; i < 1260; i++) {
-      const a = 2.39996 * i;
-      const radius = 51 + 13 * Math.sin(i * 71.38);
-      const size = 0.14 + 0.27 * (0.5 + 0.5 * Math.cos(i * 91.348));
-      stars.add(
-        speck,
-        [cream, '#ffeba9', '#ceffff', '#ffe0ff'][i % 4],
-        radius * Math.sin(a),
-        27 + ((i * 17.31) % 321),
-        radius * Math.cos(a),
-        size * 0.76,
-        size,
-        size,
-        0,
-        a
-      );
+    // Break up the long column so a horizontal view only draws nearby stars.
+    for (let layer = 0; layer < 6; layer++) {
+      const stars = new Scenery();
+      for (let j = 0; j < 420; j++) {
+        const i = layer * 420 + j;
+        const a = 2.39996 * i;
+        const radius = 51 + 13 * Math.sin(i * 71.38);
+        const size = 0.14 + 0.27 * (0.5 + 0.5 * Math.cos(i * 91.348));
+        stars.add(
+          speck,
+          [cream, '#ffeba9', '#ceffff', '#ffe0ff'][i % 4],
+          radius * Math.sin(a),
+          27 + layer * 107 + ((i * 17.31) % 107),
+          radius * Math.cos(a),
+          size * 0.76,
+          size,
+          size,
+          0,
+          a
+        );
+      }
+      stars.finish(this.glints);
     }
-    stars.finish(this.glints);
   }
-  private reactions = new Map<number, number>();
+  private reactions = new Map<number, { start: number; duration: number; rate: number }>();
   respond(index: number) {
-    if (!this.reduced && index < this.landmarks.length) this.reactions.set(index, performance.now() / 1000);
+    if (this.reduced || !islands[index] || islands[index].kind === 'whale') return;
+    const now = performance.now() / 1000;
+    const active = this.reactions.get(index);
+    if (active && now < active.start + active.duration) {
+      if (active.rate >= 1.75) return;
+      // Preserve the current pose when shortening the rest of this reaction.
+      const progress = (now - active.start) / active.duration;
+      active.rate += 0.25;
+      active.duration = 1.8 / active.rate;
+      active.start = now - progress * active.duration;
+    } else {
+      this.reactions.set(index, { start: now, duration: 1.8, rate: 1 });
+    }
   }
   hide() {
     this.reactions.clear();
     this.root.visible = false;
   }
-  update(time: number, camera: T.Camera, elapsed: number, sizes: number[]) {
+  update(time: number, camera: T.Camera, elapsed: number, sky: SkyTargets) {
     this.root.visible = true;
     const t = this.reduced ? 0 : time;
     // Let the skyline rise with Mega Park. Keep the lower clouds reachable
@@ -169,11 +192,11 @@ export class SkyIslands {
     );
     for (const [i, island] of this.landmarks.entries()) {
       const { root } = island,
-        anchor = islands[i],
+        anchor = sky.poses[i],
         phase = i * 2.41;
       const high = anchor.polar ? 1 : size;
       const wide = anchor.polar ? stretch : spread;
-      const scale = high * anchor.size * sizes[i];
+      const scale = high * anchor.size * sky.sizes[i];
       root.position.set(anchor.x * wide, high * (anchor.y + 0.46 * Math.sin(t * 1.19 + phase)), anchor.z * wide);
       this.bounds.center.copy(root.position);
       this.bounds.radius = scale * anchor.radius;
@@ -192,15 +215,20 @@ export class SkyIslands {
         anchor.roll + 0.055 * Math.sin(t + phase),
         'YXZ'
       );
-      const start = this.reactions.get(i);
+      const reaction = this.reactions.get(i);
       let pulse = 0;
-      if (start !== undefined) {
-        const u = Math.min(1, Math.max(0, (t - start) / 1.8));
+      if (reaction) {
+        const u = Math.min(1, Math.max(0, (t - reaction.start) / reaction.duration));
         pulse = Math.sin(Math.PI * u);
         if (u === 1) this.reactions.delete(i);
-        if (anchor.kind === 'penguin' || anchor.kind === 'pup' || anchor.kind === 'whale') {
+        if (anchor.kind === 'manta' || anchor.kind === 'penguin' || anchor.kind === 'pup') {
           root.rotation.z += Math.PI * 2 * u * u * (3 - 2 * u);
-        } else if (anchor.kind === 'bear' || anchor.kind === 'angel') {
+        } else if (
+          anchor.kind === 'otter' ||
+          anchor.kind === 'seal' ||
+          anchor.kind === 'bear' ||
+          anchor.kind === 'angel'
+        ) {
           root.rotation.z += 0.39 * pulse * Math.sin(u * Math.PI * 6);
         } else {
           root.rotation.y += Math.PI * 2 * u * u * (3 - 2 * u);

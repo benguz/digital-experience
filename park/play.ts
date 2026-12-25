@@ -28,6 +28,7 @@ import {
   PARTY_DURATION,
   SPEED,
   CROWN_GOAL,
+  ALL_STARS,
   STARS,
   starCount,
   type ParkEvent,
@@ -43,10 +44,11 @@ const angleTo = (from: number, to: number) => Math.atan2(Math.sin(to - from), Ma
 
 type Friend = {
   chick?: ReturnType<typeof penguin>;
+  chickStart?: number;
   chickEnd?: number;
   bunny: Bunny;
   tag: HTMLElement;
-  crown?: T.Group;
+  crown?: ReturnType<typeof makeCrown>;
   trail?: Trail;
 };
 
@@ -72,6 +74,15 @@ export class Play {
   private hue = '';
   private lastShot = 0;
   private fresh = true;
+  private recordIndex = 0;
+  private readonly records = [
+    'New heights!',
+    'Bouncy record!',
+    'Up, up, up!',
+    'Highest bounce!',
+    'Sky high!',
+    'New personal best!',
+  ];
   private meter = el('progress').querySelectorAll('i');
   private boosted = false;
   constructor(
@@ -196,6 +207,7 @@ export class Play {
       const a = this.actors.get(p.id)!;
       a.bunny.dress(p.color);
       if (p.stars && !a.crown && starCount(p.stars) >= CROWN_GOAL) a.crown = makeCrown(a.bunny.head);
+      if (p.stars === ALL_STARS) a.crown?.upgrade();
     }
     const height = user.y + (user.vy * user.vy) / (2 * GRAVITY);
     if (el('altitude').hidden !== height < 2) el('altitude').hidden = height < 2;
@@ -292,7 +304,7 @@ export class Play {
         }
         if (mine) {
           this.toast(
-            'Highest bounce! ' + Math.round(e.height) + ' m' + (e.first ? ' · Sky dances unlocked!' : ''),
+            this.records[this.recordIndex++ % this.records.length] + ' ' + Math.round(e.height) + ' m',
             2050
           );
           this.sound.play('star');
@@ -306,26 +318,30 @@ export class Play {
           const snow = kind === 'penguin';
           if (snow) {
             actor.chick ??= penguin(actor.bunny.root);
-            actor.chickEnd = performance.now() + 12000;
+            const now = performance.now();
+            if (!actor.chickEnd || now >= actor.chickEnd) actor.chickStart = now;
+            actor.chickEnd = now + 12000;
           }
-          const point = actor.bunny.root.position;
-          for (let i = 0; i < 26; i++) {
-            const angle = (i * Math.PI) / 13;
-            this.effects.puff(
-              {
-                x: point.x + Math.sin(angle) * 2,
-                y: point.y + 3 + Math.random() * 2,
-                z: point.z + Math.cos(angle) * 2,
-              },
-              snow ? 0 : kind === 'bear' ? 1 : 2,
-              snow ? '#eeffff' : kind === 'bear' ? '#ffe97d' : palette[i % 8],
-              snow ? 0.19 : 0.34,
-              1.55,
-              -Math.sin(angle),
-              -0.5,
-              -Math.cos(angle),
-              3.7
-            );
+          if (snow || kind === 'bear') {
+            const point = actor.bunny.root.position;
+            for (let i = 0; i < 26; i++) {
+              const angle = (i * Math.PI) / 13;
+              this.effects.puff(
+                {
+                  x: point.x + Math.sin(angle) * 2,
+                  y: point.y + 3 + Math.random() * 2,
+                  z: point.z + Math.cos(angle) * 2,
+                },
+                snow ? 0 : 1,
+                snow ? '#eeffff' : '#ffe97d',
+                snow ? 0.19 : 0.34,
+                1.55,
+                -Math.sin(angle),
+                -0.5,
+                -Math.cos(angle),
+                3.7
+              );
+            }
           }
         }
         this.effects.burst(e, e.color, true);
@@ -485,6 +501,7 @@ export class Play {
     for (const p of s.players) {
       const a = this.actors.get(p.id)!,
         b = a.bunny;
+      a.crown?.shimmer(t);
       const local = p.id === this.id;
       const pos = b.root.position;
       b.root.scale.setScalar(T.MathUtils.lerp(b.root.scale.x, p.size, ease(16, dt)));
@@ -547,8 +564,8 @@ export class Play {
     if (!this.sky) this.sky = new SkyIslands(this.scene);
     const sizes = this.targets.sizes;
     for (let i = 0; i < sizes.length; i++) sizes[i] += ((s.skySizes?.[i] ?? 1) - sizes[i]) * growthEase;
-    this.targets.update(this.expansionElapsed);
-    this.sky.update(t, this.camera, this.expansionElapsed, sizes);
+    this.targets.update(this.expansionElapsed, s.swims, s.step + (prediction?.remoteLag ?? lag) * 60);
+    this.sky.update(t, this.camera, this.expansionElapsed, this.targets);
     this.fireworks.update(this.expansionElapsed, this.camera);
     this.stars.update(me.stars, t, this.camera, local.root, this.expansionElapsed);
     this.reticle.classList.toggle('firing', this.input.firing);
@@ -566,14 +583,16 @@ export class Play {
         if (root.visible) {
           const orbit = t * 2.1 + p.color;
           root.position.set(1.37 * Math.sin(orbit), 1.08 + 0.28 * Math.sin(t * 4), 1.37 * Math.cos(orbit));
-          root.scale.setScalar(0.29 * T.MathUtils.smoothstep(Math.min(left, 12 - left), 0, 0.5));
+          root.scale.setScalar(
+            0.29 * T.MathUtils.smoothstep(Math.min(left, (now - a.chickStart!) / 1000), 0, 0.5)
+          );
           root.rotation.y = -a.bunny.root.rotation.y - this.input.yaw;
           animate(t);
         }
       }
-      const trail = p.rainbow > 0 || p.stars === (1 << STARS.length) - 1;
+      const trail = p.rainbow > 0 || p.stars === ALL_STARS;
       if (trail && !a.trail) a.trail = new Trail(this.scene);
-      a.trail?.update(a.bunny.root.position, this.camera, t, trail);
+      a.trail?.update(a.bunny.root.position, this.camera, t, trail, a.bunny.root.scale.x);
       const label = p.bot || p.id === this.id ? '' : names[p.color];
       if (label) {
         if (a.tag.textContent !== label) a.tag.textContent = label;

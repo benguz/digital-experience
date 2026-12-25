@@ -36,7 +36,18 @@ export function packRoom(s: State) {
   const shots = s.shots.map(
     (h) => [h.id, owners.get(h.owner) ?? h.owner, h.serial, h.color, h.x, h.y, h.z, h.vx, h.vy, h.vz] as const
   );
-  return [s.step, s.expansionElapsed, s.party, s.progress, sizes, players, shots, s.reveals, s.visitors] as const;
+  return [
+    s.step,
+    s.expansionElapsed,
+    s.party,
+    s.progress,
+    sizes,
+    players,
+    shots,
+    s.reveals,
+    s.visitors,
+    s.swims,
+  ] as const;
 }
 export function packMotor(m: Motor) {
   const u = m.input;
@@ -73,6 +84,7 @@ export function unpackRoom([
   hearts,
   reveals,
   visitors,
+  swims,
 ]: ReturnType<typeof packRoom>): State {
   const skySizes = Array(targets.length).fill(1);
   for (let i = 0; i < sizes.length; i += 2) skySizes[sizes[i]] = sizes[i + 1];
@@ -145,6 +157,7 @@ export function unpackRoom([
     shots,
     reveals: reveals ?? undefined,
     visitors: visitors ?? undefined,
+    swims: swims ?? undefined,
   };
 }
 

@@ -701,7 +701,10 @@ test('the 225m court catches descending feet, keeps jump timing local, and has o
   game.input('one', { x: 0, z: 0, yaw: 0, jump: true, fire: false, aim: { x: 0, y: 0, z: 1 } });
   game.tick(1);
   assert.ok(Number.isFinite(p.vy) && p.vy > 0);
-  Object.assign(p, { x: 14, y: 225.03, vy: -5 });
+  Object.assign(p, { x: 15, y: 225.03, vy: -5 });
+  game.tick(1);
+  assert.equal(p.y, 225);
+  Object.assign(p, { x: 18, y: 225.03, vy: -5 });
   game.tick(1);
   assert.ok(!p.deck && p.y < 225);
 });
@@ -780,4 +783,44 @@ test('compact frames retain full precision, motor inputs and optional room field
   Object.assign(player('two'), { x: player().x + 1.2, z: player().z, y: player().y });
   game.hands('one', 'two');
   check();
+});
+
+test('a whale swims with its hitbox and repeated hits do not reset the loop', () => {
+  const { game, player, run } = setup();
+  game.join('two', 1);
+  const i = targets.findIndex((o) => o.kind === 'whale'),
+    whale = targets[i];
+  Object.assign(player(), { x: whale.x, y: whale.y - 1, z: -12, vy: 0 });
+  run(1, { fire: true, aim: { x: 0, y: 0, z: -1 } });
+  run(28);
+  const start = game.state.swims?.[i];
+  assert.ok(start !== undefined);
+  game.tick(start + 210 - game.state.step);
+  const state = unpackRoom(JSON.parse(JSON.stringify(packRoom(game.state))));
+  const sky = new SkyTargets();
+  sky.update(state.expansionElapsed, state.swims, state.step);
+  const pose = sky.poses[i];
+  assert.ok(Math.hypot(pose.x - whale.x, pose.z - whale.z) > 8);
+  assert.equal(sky.contact(pose, { x: 0, y: 0, z: 1 }, 0.1)?.index, i);
+  Object.assign(player(), { x: pose.x, y: pose.y - 1, z: pose.z + 5, vy: 0 });
+  run(1, { fire: true, aim: { x: 0, y: 0, z: -1 } });
+  run(10);
+  assert.ok(game.state.skySizes[i] > state.skySizes[i]);
+  assert.equal(game.state.swims[i], start);
+  game.tick(210);
+  assert.equal(game.state.swims, undefined);
+  sky.update(-1, game.state.swims, game.state.step);
+  assert.deepEqual(sky.poses[i], whale);
+});
+
+test('walking ear-first into the highest star counts without a jump or a pad launch', () => {
+  const { game, player, events, run } = setup();
+  game.join('friend', 1);
+  const star = STARS.find((s) => s.y === 22)!;
+  const p = player();
+  Object.assign(p, { x: star.x - Math.sign(star.x) * 3, z: star.z, y: 0.1, vy: 0, size: 10.5 });
+  run(1, { x: Math.sign(star.x) });
+  assert.ok(p.stars & star.bit);
+  assert.equal(events.filter((e) => e.kind === 'bounce' && e.id === p.id).length, 0);
+  assert.equal(player('friend').stars, 0);
 });

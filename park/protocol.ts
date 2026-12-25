@@ -68,6 +68,9 @@ for (let i = -LIMIT; i <= LIMIT; i++)
     STARS.push({ x: i * TILE, y, z: j * TILE, bit: 1 << STARS.length });
   }
 export const CROWN_GOAL = 3;
+export const ALL_STARS = (1 << STARS.length) - 1;
+export const STAR_SIZE = 1.32;
+export const STAR_BOB = 0.132;
 export const starCount = (mask: number) => STARS.reduce((n, s) => n + Number(!!(s.bit & mask)), 0);
 
 // 'join' -> 'welcome', or 'full' if an invite room has eight humans.
@@ -149,6 +152,7 @@ export type State = {
   reveals?: number;
   visitors?: Visitor[];
   skySizes: number[];
+  swims?: Record<number, number>; // whale index to first hit step
   party: number;
   progress: number;
 };
@@ -167,7 +171,7 @@ export type ParkEvent = Point & { id: string; color: number } & (
   );
 
 export const SKY_FLOOR = 225;
-export const SKY_LIMIT = 2;
+export const SKY_LIMIT = 3;
 export const DUET = 6;
 
 export function onDeck(x: number, z: number, pitch: number) {

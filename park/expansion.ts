@@ -56,6 +56,14 @@ export class Batch {
     root.add(this.mesh);
   }
 
+  // Fixed courts only flex vertically. Include the full deflection so
+  // Three can skip entire batches behind the camera during high jumps.
+  seal() {
+    this.mesh.computeBoundingSphere();
+    this.mesh.boundingSphere!.radius += 1;
+    this.mesh.frustumCulled = true;
+  }
+
   add(x: number, z: number, tint?: string, turn = false) {
     const slot = this.mesh.count++;
     pose.position.set(x * TILE, this.y, z * TILE);

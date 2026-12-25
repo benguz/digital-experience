@@ -15,7 +15,14 @@ import {
   tileScale,
 } from './protocol';
 
-function matFabric(top: string, mid: string, edge: string, accent: string, boost: boolean) {
+function matFabric(
+  top: string,
+  mid: string,
+  edge: string,
+  accent: string,
+  boost: boolean,
+  icon: 'flake' | 'penguin' | 'star' = 'star'
+) {
   const tex = drawTexture(512, 512, (c) => {
     c.translate(256, 256);
     const grad = c.createRadialGradient(-5, -25, 12, 0, 0, 327);
@@ -58,6 +65,35 @@ function matFabric(top: string, mid: string, edge: string, accent: string, boost
         c.lineTo(53, y + 32);
         c.stroke();
       }
+    } else if (icon === 'flake') {
+      c.globalAlpha = 0.91;
+      c.lineWidth = 10;
+      for (let i = 0; i < 6; i++) {
+        c.rotate(Math.PI / 3);
+        c.beginPath();
+        c.moveTo(0, 0);
+        c.lineTo(0, -83);
+        c.moveTo(-22, -68);
+        c.lineTo(0, -45);
+        c.lineTo(22, -68);
+        c.stroke();
+      }
+    } else if (icon === 'penguin') {
+      c.globalAlpha = 1;
+      function oval(x: number, y: number, w: number, h: number, color: string) {
+        c.fillStyle = color;
+        c.beginPath();
+        c.ellipse(x, y, w, h, 0, 0, Math.PI * 2);
+        c.fill();
+      }
+      oval(0, 0, 95, 92, '#283365');
+      for (const d of [-1, 1]) {
+        oval(d * 31, 13, 49, 60, '#fffaff');
+        oval(d * 32, 7, 8, 11, '#162448');
+        oval(d * 30, 3, 3, 3, 'white');
+        oval(d * 52, 25, 13, 7, '#ff8aba');
+      }
+      oval(0, 25, 19, 12, '#ffb520');
     } else {
       c.fillStyle = accent;
       c.lineJoin = 'round';
@@ -125,7 +161,9 @@ function sky(parent: T.Object3D) {
             space+=vec3(.03,.39,.28)*exp(-abs(wave)*11.)*(.57+.35*sin(18.*n.x+time*.52));
             if(altitude>115.){
               float polar=smoothstep(115.,202.,altitude);
-              float ribbon=wave+.2+.084*sin(n.x*8.+time*.65);
+              float ribbon=wave-.31+.084*sin(n.x*8.+time*.65);
+              float folds=.56+.28*sin(52.*n.x+27.*n.z+time)+.16*sin(103.*n.z-31.*n.x-time);
+              space+=polar*vec3(.04,.55,.36)*folds*exp(-max(ribbon*4.,-ribbon*49.));
               space+=polar*(vec3(.17,.28,.38)*exp(-abs(ribbon)*7.)+vec3(.24,.07,.25)*exp(-abs(ribbon-.12)*11.));
             }
             c=mix(c,mix(peach,space,night),dusk);
@@ -135,7 +173,9 @@ function sky(parent: T.Object3D) {
       })
     )
   );
-  mesh.renderOrder = -10;
+  // The sky writes at the far plane. Render after opaque objects so the
+  // depth test can skip the aurora shader under every solid pixel.
+  mesh.renderOrder = 10;
   return mesh;
 }
 
@@ -196,6 +236,7 @@ export class Arena {
   private tint = new T.Color();
   private lit = false;
   private deck?: T.Group;
+  private pendants = new T.Group();
   private upper = new Map<string, Mat>();
   private surface: T.Group;
   private under: T.Mesh;
@@ -249,6 +290,7 @@ export class Arena {
         batch.add(clasp, '#fff5df', x, -0.073, z);
         batch.add(sphere, (i + j) % 2 === 0 ? coral : yell, x, 0.214, z, 0.143, 0.038, 0.143);
       }
+    for (const mat of this.disco) mat.seal();
     batch.finish(this.surface, 0.21);
   }
   // The lobby dancers land on the centre vertex of an odd-by-odd mat grid.
@@ -261,11 +303,12 @@ export class Arena {
     const root = (this.deck = group(this.root, 0, SKY_FLOOR));
     const shape = flexFabric(12);
     const mats = [
-      matFabric('#9bffed', '#46ded9', '#217db5', '#edffff', false),
-      matFabric('#fba1dc', '#d77dfc', '#9549d5', '#fff6fe', false),
-      this.designs[3],
+      matFabric('#71ffdc', '#20c4cf', '#3040ad', '#edffff', false, 'flake'),
+      matFabric('#908eff', '#544dc7', '#27196b', '#fff6fe', false, 'penguin'),
+      matFabric('#ffcf80', '#ff8c68', '#e83d84', '#fffbea', true),
     ].map((material) => new Batch(root, shape, material, (2 * SKY_LIMIT + 1) ** 2, 0));
     const ice = new Scenery();
+    const hanging = new Scenery();
     const pad = new RoundedBoxGeometry(4.98, 0.55, 0.53, 3, 0.21);
     for (let i = -SKY_LIMIT; i <= SKY_LIMIT; i++)
       for (let j = -SKY_LIMIT; j <= SKY_LIMIT; j++) {
@@ -277,20 +320,46 @@ export class Arena {
             ice.add(pad, '#c6d7ff', (i + side * 0.5) * TILE, -0.12, j * TILE, 1, 1, 1, 0, Math.PI / 2);
         }
       }
+    for (const batch of mats) batch.seal();
+    const crystal = new T.OctahedronGeometry(1);
+    const width = (2 * SKY_LIMIT + 1) * TILE;
+    const count = Math.ceil(width / 1.56);
     for (let side = 0; side < 4; side++)
-      for (let j = 0; j < 16; j++) {
+      for (let j = 0; j < count; j++) {
         const a = (side * Math.PI) / 2,
-          x = (j - 8) * 1.56,
+          x = (j / count - 0.5) * width,
           z = (SKY_LIMIT + 0.5) * TILE;
         const u = x * Math.cos(a) + z * Math.sin(a),
           v = z * Math.cos(a) - x * Math.sin(a);
         ice.add(sphere, j % 2 ? cream : '#b7f7ff', u, -0.69, v, 1.21, 0.84, 1.15);
+        if (j === 0) {
+          // Fan the ice spires out beyond each open corner.
+          for (let k = -2; k <= 2; k++) {
+            const h = 3.7 - 1.14 * Math.abs(k);
+            ice.add(
+              crystal,
+              ['#919fff', '#61e2ff', '#75ffea', '#9fb6ff', '#fd94da'][k + 2],
+              u * 1.05 + k * 0.86 * Math.cos(a + 0.785),
+              h * 0.32,
+              v * 1.05 - k * 0.86 * Math.sin(a + 0.785),
+              0.74,
+              h,
+              0.74,
+              0,
+              a + 0.785,
+              -k * 0.21
+            );
+          }
+          ice.add(starGeo, '#fff18e', u * 1.05, 5.64, v * 1.05, 1.38, 1.38, 1.38, 0, a - 0.785);
+        }
         if (j % 3 === 0) {
           ice.add(sphere, '#82eaff', u, -1.4, v, 0.41, 1.27, 0.45);
-          ice.add(starGeo, '#fff194', u, -3, v, 0.64, 0.64, 0.64, 0, a);
+          hanging.add(starGeo, '#fff194', u, -3, v, 0.64, 0.64, 0.64, 0, a);
         }
       }
     ice.finish(root);
+    root.add(this.pendants);
+    hanging.finish(this.pendants);
   }
   bounce(x: number, z: number, amount: number, y = 0) {
     const pitch = TILE * this.surface.scale.x;
@@ -456,6 +525,12 @@ export class Arena {
     if (this.deck) {
       this.deck.scale.setScalar(stretch);
       this.deck.visible = jumpHeight >= SKY_FLOOR - 0.08;
+      // Pendants are at least 2.6 units below the opaque mats and extend
+      // at most 0.4 past the rim. Cull only when every sightline crosses
+      // the court, allowing extra room for fabric deflection.
+      const { x, y, z } = camera.position;
+      const inset = ((SKY_LIMIT + 0.5) * TILE - 1) * stretch - Math.max(Math.abs(x), Math.abs(z));
+      this.pendants.visible = y <= SKY_FLOOR || inset < (y - SKY_FLOOR) * 0.25;
     }
     this.under.scale.setScalar(scale / stretch);
     this.scenery.scale.setScalar(scale);

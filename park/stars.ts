@@ -1,10 +1,10 @@
 import * as T from 'three';
 import { parkScale, candy, group, ink, oval, place, smallHeart, softSpot, star } from './art';
-import { STARS, tileScale } from './protocol';
+import { STARS, STAR_SIZE, STAR_BOB, tileScale } from './protocol';
 
 // An oval circlet wraps the roots of both ears. Sweep a closed, bevelled
 // profile around it so the inside still reads as gold during a flip.
-function crownGeometry() {
+function crownGeometry(complete = false) {
   const vertices: number[] = [],
     colors: number[] = [],
     indices: number[] = [];
@@ -13,10 +13,11 @@ function crownGeometry() {
     vertices.push(x, y, z);
     tint.set(color).convertLinearToSRGB().toArray(colors, colors.length);
   }
-  const segments = 128;
+  const segments = complete ? 192 : 128;
   const gold = '#ffba22',
     rim = '#ffe668',
     amber = '#d67a13';
+  const jewels = ['#ff479b', '#ff9847', '#ffe85b', '#53ffc3', '#4cdcff', '#9885ff', '#ff85f9', '#69fcff'];
   const pearl = new T.SphereGeometry(1, 12, 8);
   function jewel(
     shape: T.BufferGeometry,
@@ -43,7 +44,7 @@ function crownGeometry() {
     const x = Math.sin(theta),
       z = Math.cos(theta);
     const crest = (0.5 + 0.5 * Math.cos(8 * theta)) ** 2.2;
-    const top = 0.122 + crest * (0.102 + 0.064 * z ** 8);
+    const top = complete ? 0.155 + crest * (0.141 + 0.049 * z ** 8) : 0.122 + crest * (0.102 + 0.064 * z ** 8);
     const flare = 0.033 + 0.041 * crest;
     const y = 0.302 + 0.029 * z * z;
     const profile: [number, number, string][] = [
@@ -75,12 +76,37 @@ function crownGeometry() {
     const x = Math.sin((i * Math.PI) / 4),
       z = Math.cos((i * Math.PI) / 4);
     const y = 0.302 + 0.029 * z * z;
-    jewel(pearl, '#ffe374', x * 0.483, y + 0.223 + 0.064 * z ** 8, z * 0.432, i % 4 ? 0.032 : 0.041);
-    if (i % 4 === 0) {
-      jewel(smallHeart, '#fff4a1', 0, y + 0.128, z * 0.412, 0.195, 0.184, 0.112);
-      jewel(smallHeart, '#ff3266', 0, y + 0.128, z * 0.428, 0.158, 0.149, 0.126);
-    } else {
+    const central = i % 4 === 0;
+    const peak = complete ? 0.296 + 0.049 * z ** 8 : 0.223 + 0.064 * z ** 8;
+    jewel(pearl, complete ? '#fff7d6' : '#ffe374', x * 0.483, y + peak, z * 0.432, central ? 0.041 : 0.032);
+    if (central) {
+      const k = complete ? 1.32 : 1;
+      const h = y + (complete ? 0.166 : 0.128);
+      jewel(smallHeart, '#fff4a1', 0, h, z * 0.412, 0.195 * k, 0.184 * k, 0.112 * k);
+      jewel(smallHeart, '#ff3266', 0, h, z * 0.428, 0.158 * k, 0.149 * k, 0.126 * k);
+    } else if (!complete) {
       jewel(pearl, '#60e5ff', x * 0.465, y + 0.108, z * 0.414, 0.032, 0.041, 0.032);
+    } else {
+      // Radially set kite cuts. Separate faces preserve the sharp highlights.
+      const point = (u: number, v: number, r: number, col: string) =>
+        vertex((0.421 + r) * x + u * z, y + 0.149 + v, (0.37 + r) * z - u * x, col);
+      for (let j = 0; j < 4; j++) {
+        const a = (j * Math.PI) / 2,
+          u = Math.cos(a),
+          v = Math.sin(a);
+        const start = vertices.length / 3;
+        point(0, 0, 0.081, '#fffbe0');
+        point(u * 0.072, v * 0.102, 0.051, '#fff299');
+        point(-v * 0.072, u * 0.102, 0.051, '#fff299');
+        point(0, 0.012, 0.111, j === 0 ? '#ffffff' : jewels[i]);
+        point(u * 0.057, v * 0.081, 0.067, jewels[i]);
+        point(-v * 0.057, u * 0.081, 0.067, jewels[i]);
+        for (const k of [start, start + 3]) indices.push(k, k + 1, k + 2);
+      }
+    }
+    if (complete) {
+      const a = ((i + 0.5) * Math.PI) / 4;
+      jewel(pearl, '#fffbe5', 0.455 * Math.sin(a), 0.386 + 0.029 * Math.cos(a) ** 2, 0.405 * Math.cos(a), 0.019);
     }
   }
   const geometry = new T.BufferGeometry();
@@ -97,10 +123,34 @@ const crownPaint = candy('#ffffff', 0.53).clone();
 crownPaint.vertexColors = true;
 crownPaint.uniforms.parkScale = parkScale;
 
+let jeweledShape: T.BufferGeometry;
 export function makeCrown(head: T.Group) {
-  const crown = group(head);
-  place(crown, new T.Mesh(crownShape, crownPaint));
-  return crown;
+  const band = place(head, new T.Mesh(crownShape, crownPaint));
+  const glints: T.Mesh[] = [];
+  return {
+    upgrade() {
+      if (glints.length) return;
+      band.geometry = jeweledShape ??= crownGeometry(true);
+      for (const side of [-1, 1])
+        for (const end of [-1, 1]) {
+          const spark = star(band, 0.001, '#fffbea', true);
+          spark.position.set(0.36 * side, 0.506, 0.341 * end);
+          glints.push(spark);
+        }
+    },
+    shimmer(t: number) {
+      for (let i = 0; i < glints.length; i++) {
+        const phase = t * 3.6 + i * 2.37;
+        const flash = Math.max(0, Math.cos(phase)) ** 8;
+        const spark = glints[i];
+        spark.visible = flash > 0.015;
+        if (spark.visible) {
+          spark.scale.set(0.118 * flash, 0.183 * flash, 0.07 * flash);
+          spark.rotation.z = 0.5 * Math.sin(phase);
+        }
+      }
+    },
+  };
 }
 
 // Apply after posing. Keep the spring in small ear motions and gently limit
@@ -130,7 +180,7 @@ export class SkyStars {
     });
     for (const { x, y, z } of STARS) {
       const token = group(this.root, x, y, z);
-      star(token, 1.32, y > 18 ? '#ff9a2a' : '#ffca21');
+      star(token, STAR_SIZE, y > 18 ? '#ff9a2a' : '#ffca21');
       place(token, new T.Sprite(aura), 0, 0, -0.15).scale.set(2.6, 2.6, 1);
       for (const s of [-1, 1]) {
         oval(token, ink, s * 0.119, 0.032, 0.218, 0.033, 0.062, 0.024);
@@ -154,7 +204,7 @@ export class SkyStars {
     for (let i = 0; i < STARS.length; i++) {
       const o = this.tokens[i];
       const { x, y, z } = STARS[i];
-      o.position.set(x * pitchScale, y + 0.132 * Math.sin(time * 3.2 + i), z * pitchScale);
+      o.position.set(x * pitchScale, y + STAR_BOB * Math.sin(time * 3.2 + i), z * pitchScale);
       const distance = o.position.distanceTo(camera.position);
       o.visible = !(mask & STARS[i].bit) && distance > 4;
       if (!o.visible) continue;
