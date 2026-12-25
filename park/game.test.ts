@@ -767,9 +767,43 @@ test('only new personal records from 75m earn an apex celebration and sky dances
   assert.equal(player('two').dance, 0);
 });
 
+test('every record gets a dance but only milestone text repeats after three records and handoff', () => {
+  const { game, events } = setup();
+  game.join('two', 1);
+  function apex(room: Park, height: number, id = 'one') {
+    const p = room.state.players.find((p) => p.id === id)!;
+    const vy = 0.2;
+    Object.assign(p, { dance: 0, y: height - vy ** 2 / (2 * GRAVITY), vy });
+    room.tick(1);
+    return p.dance > 0;
+  }
+  for (const h of [75, 80, 90]) assert.ok(apex(game, h));
+  const resumed = Park.resume(structuredClone(game.checkpoint()), (e) => events.push(e));
+  for (const h of [99.9, 100, 108]) assert.ok(apex(resumed, h));
+  for (const h of [95, 100]) assert.equal(apex(resumed, h), false);
+  for (const h of [150, 263, 270]) assert.ok(apex(resumed, h));
+  assert.ok(apex(resumed, 86, 'two'));
+  assert.deepEqual(
+    events.filter((e) => e.kind === 'record').map((e) => [e.height, e.announce]),
+    [
+      [75, true],
+      [80, true],
+      [90, true],
+      [99.9, false],
+      [100, true],
+      [108, false],
+      [150, true],
+      [263, true],
+      [270, false],
+      [86, true],
+    ]
+  );
+});
+
 test('compact frames retain full precision, motor inputs and optional room fields after packet loss', () => {
   const { game, player, run } = setup();
   game.join('two', 1);
+  game.setTone('one', 4);
   run(3, { fire: true, seq: 42, jump: true, aim: { x: 0, y: 1, z: 0 } });
   const packet = (data: unknown) => JSON.parse(JSON.stringify(data));
   const check = () => {

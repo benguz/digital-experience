@@ -97,6 +97,27 @@ export class Play {
     this.fireworks = new Fireworks(scene);
     this.stars = new SkyStars(scene);
   }
+  private heightConfetti() {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const badge = el('altitude');
+    for (let i = 0; i < 10; i++) {
+      const chip = document.createElement('i');
+      chip.setAttribute('aria-hidden', 'true');
+      chip.style.background = palette[i % palette.length];
+      badge.appendChild(chip);
+      const x = (i - 4.5) * 8;
+      const rise = 15 + ((i * 7) % 12);
+      const burst = chip.animate(
+        [
+          { transform: 'scale(.35)', opacity: 0 },
+          { transform: `translate(${x * 0.6}px, -${rise}px) rotate(${x * 5}deg)`, opacity: 1, offset: 0.35 },
+          { transform: `translate(${x}px, 11px) rotate(${x * 11}deg)`, opacity: 0 },
+        ],
+        { duration: 520 + (i % 3) * 55, easing: 'ease-out' }
+      );
+      burst.onfinish = burst.oncancel = () => chip.remove();
+    }
+  }
   handTarget?: string;
   begin(id: string, yaw: number) {
     this.handTarget = undefined;
@@ -205,7 +226,7 @@ export class Play {
         this.actors.set(p.id, { bunny, tag });
       }
       const a = this.actors.get(p.id)!;
-      a.bunny.dress(p.color);
+      a.bunny.dress(p.color, p.tone);
       if (p.stars && !a.crown && starCount(p.stars) >= CROWN_GOAL) a.crown = makeCrown(a.bunny.head);
       if (p.stars === ALL_STARS) a.crown?.upgrade();
     }
@@ -285,6 +306,7 @@ export class Play {
         this.sound.play(e.complete ? 'party' : 'star');
         break;
       case 'record': {
+        if (mine) this.heightConfetti();
         const size = actor?.bunny.root.scale.x ?? 1;
         const point = { x: e.x, y: e.height + size, z: e.z };
         this.effects.burst(point, e.color, true);
@@ -303,10 +325,12 @@ export class Play {
           );
         }
         if (mine) {
-          this.toast(
-            this.records[this.recordIndex++ % this.records.length] + ' ' + Math.round(e.height) + ' m',
-            2050
-          );
+          if (e.announce) {
+            this.toast(
+              this.records[this.recordIndex++ % this.records.length] + ' ' + Math.round(e.height) + ' m',
+              2050
+            );
+          }
           this.sound.play('star');
         }
         break;

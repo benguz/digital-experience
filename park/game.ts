@@ -10,6 +10,7 @@ import {
   duetPose,
   Body,
   COLORS,
+  skinTones,
   DANCE_DURATION,
   PARTY_DURATION,
   ROUTINES,
@@ -73,6 +74,7 @@ type Actor = Pilot & {
   encore: number;
   waveCooldown: number;
   best?: number;
+  records?: number;
   skyMove?: number;
 };
 type Heart = { shot: Shot; age: number; sequence: number };
@@ -265,6 +267,7 @@ export class Park {
     for (const a of this.actors.values()) {
       a.player.dance = 0;
       delete a.best;
+      delete a.records;
       delete a.skyMove;
       this.release(a.player.id);
     }
@@ -320,7 +323,7 @@ export class Park {
     };
   }
 
-  join(id: string, color: number) {
+  join(id: string, color: number, tone = 0) {
     if (this.actors.has(id) || this.people >= COLORS) return false;
     // Remove their shots and any streaks aimed at them before placing the newcomer.
     for (const p of this.state.players) if (p.bot) this.remove(p.id);
@@ -336,6 +339,7 @@ export class Park {
     }
     this.input(id, { ...IDLE, yaw });
     this.setColor(id, color);
+    this.setTone(id, tone);
     if (this.people === 1) this.fill(true);
     this.emit({ ...at(p), kind: 'join' });
     return true;
@@ -420,6 +424,7 @@ export class Park {
       id,
       bot,
       color,
+      tone: 0,
       x,
       z,
       y: 0,
@@ -472,6 +477,11 @@ export class Park {
         initial && this.expansionElapsed < 0 ? spots[i] : arrival(this.state.players, this.edge, this.pitch);
       this.spawn('buddy:' + this.nextBuddy++, true, x, z, i === 0 ? 3 : i * 0.45);
     }
+  }
+
+  setTone(id: string, tone: number) {
+    const p = this.actors.get(id)?.player;
+    if (p && Number.isInteger(tone) && skinTones[tone]) p.tone = tone;
   }
 
   setColor(id: string, color: number) {
@@ -581,12 +591,15 @@ export class Park {
       if (!p.partner && previousVy > 0 && p.vy <= 0) {
         const peak = previousY + previousVy ** 2 / (2 * GRAVITY);
         if (peak >= RECORD_HEIGHT && peak > (a.best ?? 0) + 1e-8) {
-          const first = !a.best;
+          const previous = a.best ?? 0;
+          a.records = (a.records ?? 0) + 1;
+          // Every record gets a dance. Only the text is limited to milestones after three records.
+          const announce = a.records <= 3 || Math.floor(peak / 50) > Math.floor(previous / 50);
           a.best = peak;
           a.skyMove = ((a.skyMove ?? -1) + 1) % SKY_MOVES;
           p.routine = ROUTINES + a.skyMove;
           p.dance = DANCE_DURATION;
-          this.emit({ ...at(p), kind: 'record', height: peak, first });
+          this.emit({ ...at(p), kind: 'record', height: peak, first: a.records === 1, announce });
         }
       }
       if (p.rainbow) p.rainbow = countDown(p.rainbow);

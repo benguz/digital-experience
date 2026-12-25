@@ -120,9 +120,12 @@ test(
       await server.close();
     });
     const start = new Promise<SoloStart>((resolve) => a.once('soloStart', resolve));
-    a.emit('join', { room: 'pair', color: 0, solo: true, predict: true });
+    a.emit('join', { room: 'pair', color: 0, tone: 3, solo: true, predict: true });
     const { epoch, checkpoint } = await start;
     assert.equal(checkpoint.actors.length, 4);
+    assert.equal(checkpoint.actors[0].player.tone, 3);
+    a.emit('tone', 5);
+    a.emit('tone', -1);
     let snapshots = 0;
     a.on('state', () => snapshots++);
     a.emit('soloBatch', {
@@ -140,10 +143,18 @@ test(
         })
       ),
       friend = snapshot(b, (s) => s.players.length === 2);
-    b.emit('join', { room: 'pair', color: 1, solo: true });
+    b.emit('join', { room: 'pair', color: 1, tone: 5, solo: true });
     const state = await shared;
     assert.ok(state.players[0].x > 0);
     assert.deepEqual(state, await friend);
+    assert.deepEqual(
+      state.players.map((p) => p.tone),
+      [5, 5]
+    );
+    const change = snapshot(b, (s) => s.players.some((p) => p.id === a.id && p.tone === 2));
+    a.emit('tone', 2);
+    const changed = await change;
+    assert.equal(changed.players.find((p) => p.id === b.id)?.tone, 5);
     const ack = new Promise<Motor>((resolve) => {
       a.on('state', (_state: State, motor?: Motor) => {
         if (motor?.input.seq === 42) resolve(motor);
@@ -159,5 +170,6 @@ test(
     assert.notEqual(next.epoch, epoch);
     assert.equal(next.checkpoint.actors.length, 4);
     assert.equal(next.checkpoint.actors[0].player.id, a.id);
+    assert.equal(next.checkpoint.actors[0].player.tone, 2);
   }
 );

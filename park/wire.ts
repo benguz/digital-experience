@@ -30,6 +30,7 @@ export function packRoom(s: State) {
         p.partner,
         p.duet,
         p.deck ? 1 : 0,
+        p.tone,
       ] as const
   );
   const owners = new Map(s.players.map((p, i) => [p.id, i]));
@@ -111,6 +112,7 @@ export function unpackRoom([
       partner,
       duet,
       deck,
+      tone = 0,
     ]) => ({
       id,
       color,
@@ -133,6 +135,7 @@ export function unpackRoom([
       partner: partner ?? undefined,
       duet: duet ?? undefined,
       deck: deck ? true : undefined,
+      tone,
     })
   );
   const shots: Shot[] = hearts.map(([id, owner, serial, color, x, y, z, vx, vy, vz]) => ({

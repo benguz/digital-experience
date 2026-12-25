@@ -4,7 +4,7 @@ import { Server } from 'socket.io';
 import { z } from 'zod';
 import { packRoom, packMotor } from './wire';
 import { Park } from './game';
-import { COLORS, Input, Join, Welcome } from './protocol';
+import { COLORS, Input, Join, Welcome, skinTones } from './protocol';
 
 const derive = promisify(scrypt);
 const key = Buffer.from('c252196b1ee8b064a70a678cf356397320516d98a0a6fb260833b79fae592e52', 'hex');
@@ -19,6 +19,12 @@ const join = z.object({
     .regex(/^[a-zA-Z0-9_-]{1,48}$/)
     .default('public'),
   color: color.default(0),
+  tone: z
+    .number()
+    .int()
+    .min(0)
+    .max(skinTones.length - 1)
+    .default(0),
   password: z.string().max(128).optional(),
   compact: z.boolean().default(false),
   predict: z.boolean().default(false),
@@ -136,7 +142,7 @@ export function attachPark(io: Server) {
         }, special);
         rooms.set(room, game);
       }
-      if (!game.join(socket.id, choice.data.color)) {
+      if (!game.join(socket.id, choice.data.color, choice.data.tone)) {
         socket.emit('full');
         return;
       }
@@ -177,6 +183,7 @@ export function attachPark(io: Server) {
       const parsed = input.safeParse(data);
       if (parsed.success) park.input(socket.id, parsed.data as Input);
     });
+    socket.on('tone', (data) => park?.setTone(socket.id, data));
     socket.on('color', (data) => park?.setColor(socket.id, data));
     socket.on('replay', () => park?.replay());
     socket.on('hands', (target) => {

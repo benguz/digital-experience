@@ -1,4 +1,4 @@
-import { SKY_FLOOR } from './protocol';
+import { SKY_FLOOR, skinTones } from './protocol';
 import * as T from 'three';
 import { cream, group, ink, oval, palette, place } from './art';
 import { dressShape, finish, floral, headShape } from './wardrobe';
@@ -18,6 +18,8 @@ export class Bunny {
   readonly eyes: T.Group[] = [];
   private outfit: T.Mesh[] = [];
   private color = -1;
+  private tone = -1;
+  private fur: [T.Mesh, 'head' | 'ear' | 'paw'][] = [];
   private phase = Math.random() * 6;
   private blinkAt = 3 + Math.random() * 3;
   private clock = 0;
@@ -33,14 +35,17 @@ export class Bunny {
     const b = this.body;
     const coat = place(b, new T.Mesh(dressShape, finish(floral(color) ? 'dress' : 'plain', palette[color])));
     this.outfit.push(coat);
-    oval(b, cream, 0, -0.09, -0.337, 0.145, 0.139, 0.14).material = finish('paw');
+    this.fur.push([oval(b, cream, 0, -0.09, -0.337, 0.145, 0.139, 0.14), 'paw']);
     const h = (this.head = group(b, 0, 0.56));
     h.scale.setScalar(0.94);
-    place(h, new T.Mesh(headShape, finish('head'))).scale.set(0.56, 0.495, 0.513);
+    const head = place(h, new T.Mesh(headShape, finish('head')));
+    head.scale.set(0.56, 0.495, 0.513);
+    this.fur.push([head, 'head']);
     const face = (this.face = group(h));
     for (const sign of [-1, 1]) {
       const ear = group(h, 0.192 * sign, 0.36, -0.036);
       const e = place(ear, new T.Mesh(earShape, finish('ear')), 0, 0.286, 0);
+      this.fur.push([e, 'ear']);
       e.scale.z = 0.86;
       this.ears.push(ear);
       const eye = group(face, sign * 0.215, -0.048, 0.472);
@@ -54,14 +59,18 @@ export class Bunny {
       const arm = group(b, sign * 0.257, 0.115);
       this.arms.push(arm);
       this.outfit.push(oval(arm, palette[color], 0, -0.103, 0, 0.113, 0.163, 0.112));
-      oval(arm, cream, 0, -0.26, 0, 0.097, 0.121, 0.099).material = finish('paw');
+      this.fur.push([oval(arm, cream, 0, -0.26, 0, 0.097, 0.121, 0.099), 'paw']);
       const foot = group(b, sign * 0.163, -0.229, 0.019);
-      oval(foot, cream, 0, -0.119, 0.052, 0.148, 0.131, 0.2).material = finish('paw');
+      this.fur.push([oval(foot, cream, 0, -0.119, 0.052, 0.148, 0.131, 0.2), 'paw']);
       this.feet.push(foot);
     }
     this.dress(color);
   }
-  dress(index: number) {
+  dress(index: number, tone = 0) {
+    if (this.tone !== tone) {
+      this.tone = tone;
+      for (const [mesh, kind] of this.fur) mesh.material = finish(kind, skinTones[tone]);
+    }
     if (this.color === index) return;
     this.color = index;
     const bodice = floral(index) ? 'dress' : 'plain';

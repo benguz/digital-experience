@@ -11,6 +11,7 @@ import { Play } from './play';
 import { floral } from './wardrobe';
 import { ParkSound } from './sound';
 import { names, palette } from './art';
+import { skinTones } from './protocol';
 import type { Motor, ParkEvent, State, Welcome } from './protocol';
 
 const el = (id: string) => document.getElementById(id)!;
@@ -63,12 +64,15 @@ const requested = readRoom(new URL(location.href));
 let exact = !!requested;
 let room = requested || 'public';
 let color = 0,
+  tone = 0,
   audio = true,
   joining = false,
   playing = false;
 try {
   const saved = Number(localStorage.getItem('park.outfit'));
   if (palette[saved]) color = saved;
+  const savedTone = Number(localStorage.getItem('park.tone'));
+  if (skinTones[savedTone]) tone = savedTone;
   audio = localStorage.getItem('park.sound') !== 'off';
 } catch {}
 function save(key: string, value: string) {
@@ -156,7 +160,28 @@ function refreshColors() {
       b.disabled = people.some((p) => p.color === i);
     });
   el('choice').textContent = names[color];
+  el('tones')
+    .querySelectorAll('button')
+    .forEach((b, i) => b.setAttribute('aria-pressed', String(i === tone)));
 }
+skinTones.forEach((toneColor, i) => {
+  const b = document.createElement('button');
+  b.setAttribute('aria-label', 'Skin tone ' + (i + 1));
+  b.style.setProperty('--col', toneColor);
+  b.onclick = () => {
+    sound.play('pick');
+    tone = i;
+    save('tone', String(tone));
+    title.dress(color, tone);
+    if (playing && socket.connected) {
+      solo?.flush();
+      solo?.game.setTone(play.id, tone);
+      socket.emit('tone', tone);
+    }
+    refreshColors();
+  };
+  el('tones').appendChild(b);
+});
 palette.forEach((col, i) => {
   const b = document.createElement('button');
   b.classList.toggle('floral', floral(i));
@@ -166,7 +191,7 @@ palette.forEach((col, i) => {
     sound.play('pick');
     color = i;
     save('outfit', String(color));
-    title.dress(color);
+    title.dress(color, tone);
     if (playing && socket.connected) {
       solo?.flush();
       solo?.game.setColor(play.id, i);
@@ -176,7 +201,7 @@ palette.forEach((col, i) => {
   };
   el('swatches').appendChild(b);
 });
-title.dress(color);
+title.dress(color, tone);
 
 const link = el('url') as HTMLInputElement;
 el('invite').onclick = el('share').onclick = () => {
@@ -260,6 +285,7 @@ socket.on('connect', () =>
   socket.emit('join', {
     room,
     color,
+    tone,
     exact: exact || playing,
     password,
     solo: true,
@@ -304,7 +330,7 @@ function snapshot(state: State, motor?: Motor) {
   const mine = state.players.find((p) => p.id === play.id);
   if (mine && mine.color !== color) {
     color = mine.color;
-    title.dress(color);
+    title.dress(color, tone);
     if (panel.open) refreshColors();
   }
 }

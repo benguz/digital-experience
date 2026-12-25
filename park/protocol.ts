@@ -4,6 +4,7 @@ export const TILE = 5;
 export const LIMIT = 4; // tile indices are -4 through +4 on both axes
 export const EDGE = TILE * (LIMIT + 0.5);
 export const COLORS = 8;
+export const skinTones = ['#fffaf3', '#ffdfbf', '#edb784', '#c8885e', '#995e42', '#754738'] as const;
 export const MEGA_SIZE = 10;
 export const MEGA_LIMIT = 13;
 export const MEGA_TILE_SCALE = 1.4;
@@ -78,6 +79,7 @@ export const starCount = (mask: number) => STARS.reduce((n, s) => n + Number(!!(
 export type Join = {
   room: string;
   color: number;
+  tone?: number;
   solo?: boolean;
   predict?: boolean;
   compact?: boolean;
@@ -101,6 +103,7 @@ export type Player = Body & {
   id: string;
   bot: boolean;
   color: number;
+  tone: number;
   yaw: number;
   size: number;
   dance: number;
@@ -163,7 +166,7 @@ export type ParkEvent = Point & { id: string; color: number } & (
     | { kind: 'bounce'; serial: number; boost: boolean; power: number } // power 0..1
     | { kind: 'shoot'; serial: number; shot: number }
     | { kind: 'reveal'; index: number; complete: boolean }
-    | { kind: 'record'; height: number; first: boolean }
+    | { kind: 'record'; height: number; first: boolean; announce: boolean }
     | { kind: 'skyHit'; index: number }
     | { kind: 'star'; count: number }
     | { kind: 'hit' | 'dance'; target: string; streak: number }

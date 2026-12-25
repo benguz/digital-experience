@@ -136,8 +136,8 @@ export class Title {
     for (let i = 0; i < 13; i++)
       this.stars.push(star(this.layer, 0.2, i % 3 === 0 ? '#ffca2f' : '#fff6b2', i % 3 !== 0));
   }
-  dress(index: number) {
-    this.friends[0].dress(index);
+  dress(index: number, tone: number) {
+    this.friends[0].dress(index, tone);
     const other = floral(index) ? 1 : 0;
     this.friends[1].dress(other);
     const extras = [2, 3, 4, 6].filter((i) => i !== index);
