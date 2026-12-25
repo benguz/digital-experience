@@ -2,6 +2,7 @@ import { scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { Server } from 'socket.io';
 import { z } from 'zod';
+import { packRoom, packMotor } from './wire';
 import { Park } from './game';
 import { COLORS, Input, Join, Welcome } from './protocol';
 
@@ -19,6 +20,7 @@ const join = z.object({
     .default('public'),
   color: color.default(0),
   password: z.string().max(128).optional(),
+  compact: z.boolean().default(false),
   predict: z.boolean().default(false),
   solo: z.boolean().default(false),
   exact: z.boolean().default(false),
@@ -68,11 +70,15 @@ export function attachPark(io: Server) {
       if (solos.has(room)) continue;
       park.tick();
       const state = park.state;
+      let packed: ReturnType<typeof packRoom> | undefined;
       // Acknowledgements and held controls belong only to their sender.
       for (const player of state.players) {
         if (player.bot) continue;
         const client = ns.sockets.get(player.id);
-        client?.volatile.emit('state', state, client.data.predict ? park.motor(player.id) : undefined);
+        if (client?.data.compact) {
+          packed ??= packRoom(state);
+          client.volatile.emit('frame', packed, packMotor(park.motor(player.id)));
+        } else client?.volatile.emit('state', state, client.data.predict ? park.motor(player.id) : undefined);
       }
     }
   }, 1000 / 30);
@@ -135,11 +141,13 @@ export function attachPark(io: Server) {
         return;
       }
       socket.data.predict = choice.data.predict;
+      socket.data.compact = choice.data.compact && choice.data.predict;
       socket.data.solo = choice.data.solo;
       share(room, game);
       park = game;
       socket.join(channel(room));
       const state = park.state;
+      let packed: ReturnType<typeof packRoom> | undefined;
       const yaw = state.players.find((p) => p.id === socket.id)!.yaw;
       const welcome: Welcome = { id: socket.id, room: room.slice(prefix.length), yaw };
       socket.emit('welcome', welcome);
@@ -171,6 +179,9 @@ export function attachPark(io: Server) {
     });
     socket.on('color', (data) => park?.setColor(socket.id, data));
     socket.on('replay', () => park?.replay());
+    socket.on('hands', (target) => {
+      if (typeof target === 'string' && target.length <= 64) park?.hands(socket.id, target);
+    });
     socket.on('wave', () => park?.wave(socket.id));
     socket.on('disconnect', () => {
       if (!park) return;

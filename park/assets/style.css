@@ -849,3 +849,24 @@ kbd {
   #victory {animation:win-pop .48s .85s backwards}
   @keyframes win-pop {from{opacity:0;scale:.6}70%{scale:1.06}}
 }
+
+#hands {
+  pointer-events: auto;
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  bottom: calc(var(--bottom) + 66px);
+  transform: translateX(-50%);
+  background: linear-gradient(#ff87ae, #ff487a);
+  border: 3px solid #fff9ea;
+  color: white;
+  border-radius: 2em;
+  padding: .54em 1em;
+  font: 700 clamp(16px, 2.4vmin, 22px) Fredoka, sans-serif;
+  white-space: nowrap;
+  box-shadow: 0 4px #ba3266, 0 7px 18px #49256444;
+  text-shadow: 0 2px #cd3a6e;
+}
+#hands::before { content: '♥'; margin-right: .38em; }
+#hands:hover { filter: brightness(1.08); }
+#hands:active { transform: translate(-50%, 3px); }

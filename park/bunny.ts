@@ -1,3 +1,4 @@
+import { SKY_FLOOR } from './protocol';
 import * as T from 'three';
 import { cream, group, ink, oval, palette, place } from './art';
 import { dressShape, finish, floral, headShape } from './wardrobe';
@@ -66,6 +67,17 @@ export class Bunny {
     const bodice = floral(index) ? 'dress' : 'plain';
     this.outfit.forEach((m, i) => (m.material = finish(i === 0 ? bodice : 'sleeve', palette[index])));
   }
+  hold(side: number, beat: number) {
+    const inner = side === 1 ? 0 : 1,
+      outer = 1 - inner;
+    this.body.rotation.set(0, 0, 0);
+    this.body.position.set(0, 0.48, 0);
+    this.head.rotation.set(0.1 * Math.cos(beat), -side * 0.36, side * 0.13 * Math.cos(beat * 0.5));
+    this.arms[inner].rotation.set(0, 0, (-side * Math.PI) / 2);
+    this.arms[outer].rotation.set(-0.32, 0, side * (2.03 + 0.56 * Math.sin(beat)));
+    this.feet[outer].rotation.set(-0.54 + 0.48 * Math.cos(beat), 0, side * 0.55);
+    this.feet[inner].rotation.set(0.2 - 0.35 * Math.cos(beat), 0, -side * 0.12);
+  }
   shoot(shot: number) {
     this.throwStyle = shot % 4;
     this.kick = 1;
@@ -90,7 +102,17 @@ export class Bunny {
     const time = t + this.phase,
       nod = Math.sin(time * 3.4);
     const step = Math.sin(time * 14);
-    const air = pose ? 1 : Math.min(1, Math.max(0, (this.root.position.y - 0.09) * 1.05));
+    const air = pose
+      ? 1
+      : Math.min(
+          1,
+          Math.max(
+            0,
+            ((this.root.position.y >= SKY_FLOOR ? this.root.position.y - SKY_FLOOR : this.root.position.y) -
+              0.09) *
+              1.05
+          )
+        );
     if (this.prevVy < -3 && vy > 0) this.squish = Math.min(1, -this.prevVy / 9);
     this.prevVy = vy;
     const sq = this.squish;

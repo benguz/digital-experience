@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { test } from 'node:test';
 import { Server } from 'socket.io';
 import { io, Socket } from 'socket.io-client';
+import { unpackRoom, unpackMotor } from './wire';
 import { targets } from './targets';
 import { attachPark } from './server';
 import type { SoloStart } from './solo';
@@ -11,12 +12,18 @@ import { origin, State, Motor } from './protocol';
 
 function snapshot(client: Socket, ready: (s: State) => boolean): Promise<State> {
   return new Promise((resolve) => {
+    function compact(data: Parameters<typeof unpackRoom>[0], motor: Parameters<typeof unpackMotor>[0]) {
+      assert.ok(unpackMotor(motor).input);
+      receive(unpackRoom(data));
+    }
     function receive(s: State) {
       if (!ready(s)) return;
       client.off('state', receive);
+      client.off('frame', compact);
       resolve(s);
     }
     client.on('state', receive);
+    client.on('frame', compact);
   });
 }
 
@@ -41,7 +48,7 @@ test(
       const client = io(url, { forceNew: true, transports: ['websocket'], reconnection: false });
       clients.push(client);
       const first = snapshot(client, () => true);
-      client.emit('join', { room: 'three', color });
+      client.emit('join', { room: 'three', color, compact: color === 2, predict: color === 2 });
       await first;
       return client;
     }

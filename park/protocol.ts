@@ -40,6 +40,8 @@ export const PARTY_GOAL = 3;
 export const DANCE_DURATION = 4;
 export const PARTY_DURATION = 8;
 export const ROUTINES = 6;
+export const SKY_MOVES = 3;
+export const RECORD_HEIGHT = 75;
 export const FIRE_INTERVAL = 0.3;
 export const HEART_SPEED = 28;
 
@@ -75,6 +77,7 @@ export type Join = {
   color: number;
   solo?: boolean;
   predict?: boolean;
+  compact?: boolean;
   exact?: boolean;
   password?: string;
 };
@@ -99,6 +102,9 @@ export type Player = Body & {
   size: number;
   dance: number;
   routine: number;
+  partner?: string;
+  duet?: number;
+  deck?: boolean;
   streak: number;
   target: string;
   score: number;
@@ -153,8 +159,40 @@ export type ParkEvent = Point & { id: string; color: number } & (
     | { kind: 'bounce'; serial: number; boost: boolean; power: number } // power 0..1
     | { kind: 'shoot'; serial: number; shot: number }
     | { kind: 'reveal'; index: number; complete: boolean }
+    | { kind: 'record'; height: number; first: boolean }
     | { kind: 'skyHit'; index: number }
     | { kind: 'star'; count: number }
     | { kind: 'hit' | 'dance'; target: string; streak: number }
     | { kind: 'wave' | 'party' | 'join' | 'expand' }
   );
+
+export const SKY_FLOOR = 225;
+export const SKY_LIMIT = 2;
+export const DUET = 6;
+
+export function onDeck(x: number, z: number, pitch: number) {
+  return Math.max(Math.abs(x), Math.abs(z)) < (SKY_LIMIT + 0.5) * pitch;
+}
+
+export function inReach(a: Player, b: Player) {
+  if (a === b || a.bot || b.bot || a.partner || b.partner) return false;
+  const gap = a.size + b.size;
+  return Math.abs(a.y - b.y) < 0.9 * gap && Math.hypot(a.x - b.x, a.z - b.z) < 2.3 + 0.85 * gap;
+}
+
+// Both clients and the room sample the same six-second choreography.
+export function duetPose(a: Player, b: Player, remaining: number) {
+  const side = a.id < b.id ? -1 : 1;
+  const time = DUET - remaining;
+  const beat = Math.PI * 4 * time;
+  const angle = (Math.PI * 2 * time) / 3 + 0.24 * Math.sin(beat * 0.5);
+  const hop = 0.55 * Math.sin(beat * 0.5) ** 2;
+  return {
+    side,
+    beat,
+    angle,
+    dx: side * 0.57 * a.size * Math.cos(angle),
+    dz: -side * 0.57 * a.size * Math.sin(angle),
+    dy: hop + 0.595 * (Math.max(a.size, b.size) - a.size),
+  };
+}

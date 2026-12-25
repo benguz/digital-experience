@@ -1,9 +1,21 @@
-import { EDGE, expansionProgress, parkEdge, Point } from './protocol';
+import { tileScale, EDGE, expansionProgress, parkEdge, Point } from './protocol';
 
 // Local ellipsoids follow the silhouettes rather than the much larger
 // rendering bounds (which include exhaust, floating notes and sparkles).
 type Oval = [x: number, y: number, width: number, height: number, depth: number];
 const shapes: Record<string, Oval[]> = {
+  penguin: [
+    [0, 0.1, 0.81, 1.43, 0.76],
+    [0, -1.26, 1.53, 0.41, 1.1],
+  ],
+  bear: [
+    [0, 0, 0.8, 1, 0.76],
+    [0, -1.25, 1.66, 0.55, 0.67],
+  ],
+  jelly: [
+    [0, 0.41, 1.11, 1, 1],
+    [0, -0.79, 0.83, 1, 0.83],
+  ],
   angel: [
     [0, 0, 1, 1.3, 1],
     [0, -0.95, 2.2, 0.63, 1.1],
@@ -46,6 +58,7 @@ function target(kind: string, x: number, y: number, z: number, size: number, rad
   const yaw = Math.atan2(-x, -z);
   return {
     kind,
+    polar: kind === 'penguin' || kind === 'jelly' || kind === 'bear',
     x,
     y,
     z,
@@ -73,6 +86,18 @@ export const islands = [1, -1].flatMap((s) => {
   ];
 });
 islands.push(
+  target('jelly', -14, 126, -31, 3.9, 2.6),
+  target('penguin', 15, 146, 31, 4.1, 2.6),
+  target('bear', 12, 163, -32, 4.2, 2.6),
+  target('jelly', -33, 183, 8, 4, 2.6),
+  target('penguin', -12, 205, -27, 3, 2.6),
+  target('penguin', 7, 226, -26, 2.86, 2.6),
+  target('penguin', -7, 226, 27, 2.85, 2.6),
+  target('bear', -15, 229, -25, 3.5, 2.6),
+  target('jelly', 26, 240, 7, 3.5, 2.6),
+  target('jelly', -8, 262, 32, 5, 2.6),
+  target('bear', 7, 289, -31, 5.1, 2.6),
+  target('penguin', -15, 311, -30, 5.7, 2.6),
   target('kitten', -35, 24, 6, 3, 2.25),
   target('whale', 43, 39, 1, 3.2, 3.9),
   target('planet', -46, 54, 4, 4.6, 2.2),
@@ -92,7 +117,7 @@ export const targets = [...islands, ...balloons];
 export function skyLayout(elapsed: number) {
   const size = 1 + expansionProgress(elapsed),
     edge = parkEdge(elapsed);
-  return { size, spread: (edge + 10 * size) / (EDGE + 10), court: edge / EDGE };
+  return { stretch: tileScale(elapsed), size, spread: (edge + 10 * size) / (EDGE + 10), court: edge / EDGE };
 }
 
 export class SkyTargets {
@@ -112,8 +137,8 @@ export class SkyTargets {
     for (let i = 0; i < targets.length; i++) {
       const o = targets[i],
         balloon = i >= islands.length;
-      const vertical = balloon ? court : size,
-        horizontal = balloon ? court : spread;
+      const vertical = o.polar ? 1 : balloon ? court : size,
+        horizontal = o.polar ? this.layout.stretch : balloon ? court : spread;
       const k = vertical * o.size * this.sizes[i];
       const y = origin.y - o.y * vertical;
       const margin = padding + 0.48 * vertical;

@@ -1,4 +1,4 @@
-import { ROUTINES } from './protocol';
+import { ROUTINES, SKY_MOVES } from './protocol';
 import { MathUtils } from 'three';
 import type { Bunny } from './bunny';
 
@@ -12,7 +12,11 @@ const partyMoves = [0, 2, 1, 5];
 export function perform(b: Bunny, routine: number, elapsed: number, party: boolean) {
   const bar = Math.floor(elapsed / 2);
   const time = elapsed % 2;
-  const move = party ? partyMoves[bar % 4] : (routine + 3 * bar) % ROUTINES;
+  const move = party
+    ? partyMoves[bar % 4]
+    : routine >= ROUTINES
+      ? ROUTINES + ((routine - ROUTINES + bar) % SKY_MOVES)
+      : (routine + 3 * bar) % ROUTINES;
   const weight = smoothstep(Math.min(time, 2 - time), 0, 0.14);
   const phase = TAU * time;
   const sway = sin(phase);
@@ -34,6 +38,27 @@ export function perform(b: Bunny, routine: number, elapsed: number, party: boole
   // These are offsets from the hips. Keep the physics root planted, so
   // steering, bouncing, shooting and growing all keep working mid-routine.
   switch (move) {
+    case 6: // Shooting star split leap with a double turn.
+      hop = 0.92 * Math.sin((Math.PI * time) / 2) ** 2;
+      spin = 2 * TAU * smoothstep(time, 0.24, 1.76);
+      nod = -0.19 * hop;
+      ears = 0.49 * hop;
+      break;
+    case 7: // Penguin skate, alternating edge and heel.
+      x = 0.37 * sway;
+      roll = -0.32 * sway;
+      twist = 0.37 * step;
+      tilt = 0.45 * sway;
+      hop = 0.11 * bounce;
+      ears = -0.22 * bounce;
+      break;
+    case 8: // Zero-gravity back tuck.
+      hop = 1.27 * sin((Math.PI * time) / 2) ** 2;
+      lean = -TAU * smoothstep(time, 0.29, 1.71);
+      roll = 0.18 * sway;
+      nod = 0.37 * hop;
+      ears = -0.39 * hop;
+      break;
     case 0: // Disco points. Alternate high and low on opposite beats.
       x = 0.13 * sway;
       roll = -0.29 * sway;
@@ -119,6 +144,23 @@ export function perform(b: Bunny, routine: number, elapsed: number, party: boole
       spread = 0,
       knee = 0;
     switch (move) {
+      case 6:
+        raise = 0.47 + 1.91 * hop;
+        spread = 1.31 * hop;
+        kick = 0.42 * s * hop;
+        break;
+      case 7:
+        raise = 1.12 + 0.51 * cos(phase * 2);
+        reach = 0.45;
+        kick = -1.27 * Math.max(0, s * sway);
+        spread = 0.43 * Math.max(0, s * sway);
+        break;
+      case 8:
+        raise = 2.03 - 1.31 * hop;
+        reach = -0.94 * hop;
+        knee = 0.84 * hop;
+        kick = 1.23 * hop;
+        break;
       case 0:
         raise = 1.35 + 0.97 * s * sway;
         reach = -0.18 - 0.37 * bounce;

@@ -1,3 +1,4 @@
+import { penguin, moonBear, jelly } from './polar';
 import * as T from 'three';
 import { CloudAngel } from './angel';
 import { RocketPup } from './rocket';
@@ -85,6 +86,12 @@ export class SkyIslands {
     const root = (this.root = group(parent));
     this.landmarks = islands.map(({ kind }) => {
       switch (kind) {
+        case 'penguin':
+          return penguin(root);
+        case 'jelly':
+          return jelly(root);
+        case 'bear':
+          return moonBear(root);
         case 'angel': {
           const angel = new CloudAngel(root);
           return { root: angel.root, animate: (t) => angel.update(t) };
@@ -123,7 +130,7 @@ export class SkyIslands {
     const stars = new Scenery();
     const speck = new T.OctahedronGeometry(0.5);
     this.glints = group(root);
-    for (let i = 0; i < 530; i++) {
+    for (let i = 0; i < 1260; i++) {
       const a = 2.39996 * i;
       const radius = 51 + 13 * Math.sin(i * 71.38);
       const size = 0.14 + 0.27 * (0.5 + 0.5 * Math.cos(i * 91.348));
@@ -131,7 +138,7 @@ export class SkyIslands {
         speck,
         [cream, '#ffeba9', '#ceffff', '#ffe0ff'][i % 4],
         radius * Math.sin(a),
-        27 + ((i * 17.31) % 121),
+        27 + ((i * 17.31) % 321),
         radius * Math.cos(a),
         size * 0.76,
         size,
@@ -142,7 +149,12 @@ export class SkyIslands {
     }
     stars.finish(this.glints);
   }
+  private reactions = new Map<number, number>();
+  respond(index: number) {
+    if (!this.reduced && index < this.landmarks.length) this.reactions.set(index, performance.now() / 1000);
+  }
   hide() {
+    this.reactions.clear();
     this.root.visible = false;
   }
   update(time: number, camera: T.Camera, elapsed: number, sizes: number[]) {
@@ -150,7 +162,7 @@ export class SkyIslands {
     const t = this.reduced ? 0 : time;
     // Let the skyline rise with Mega Park. Keep the lower clouds reachable
     // on a giant gold launch and enough space between successive layers.
-    const { size, spread } = skyLayout(elapsed);
+    const { size, spread, stretch } = skyLayout(elapsed);
     this.glints.scale.set(spread, size, spread);
     this.view.setFromProjectionMatrix(
       this.projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
@@ -159,16 +171,20 @@ export class SkyIslands {
       const { root } = island,
         anchor = islands[i],
         phase = i * 2.41;
-      const scale = size * anchor.size * sizes[i];
-      root.position.set(
-        anchor.x * spread,
-        size * (anchor.y + 0.46 * Math.sin(t * 1.19 + phase)),
-        anchor.z * spread
-      );
+      const high = anchor.polar ? 1 : size;
+      const wide = anchor.polar ? stretch : spread;
+      const scale = high * anchor.size * sizes[i];
+      root.position.set(anchor.x * wide, high * (anchor.y + 0.46 * Math.sin(t * 1.19 + phase)), anchor.z * wide);
       this.bounds.center.copy(root.position);
       this.bounds.radius = scale * anchor.radius;
       root.visible = this.view.intersectsSphere(this.bounds);
-      if (!root.visible) continue;
+      // Three still updates world matrices throughout invisible subtrees.
+      // Keep only in-view landmarks attached to the render tree.
+      if (!root.visible) {
+        if (root.parent) root.removeFromParent();
+        continue;
+      }
+      if (!root.parent) this.root.add(root);
       root.scale.setScalar(scale);
       root.rotation.set(
         -0.13,
@@ -176,7 +192,22 @@ export class SkyIslands {
         anchor.roll + 0.055 * Math.sin(t + phase),
         'YXZ'
       );
-      island.animate?.(t + phase);
+      const start = this.reactions.get(i);
+      let pulse = 0;
+      if (start !== undefined) {
+        const u = Math.min(1, Math.max(0, (t - start) / 1.8));
+        pulse = Math.sin(Math.PI * u);
+        if (u === 1) this.reactions.delete(i);
+        if (anchor.kind === 'penguin' || anchor.kind === 'pup' || anchor.kind === 'whale') {
+          root.rotation.z += Math.PI * 2 * u * u * (3 - 2 * u);
+        } else if (anchor.kind === 'bear' || anchor.kind === 'angel') {
+          root.rotation.z += 0.39 * pulse * Math.sin(u * Math.PI * 6);
+        } else {
+          root.rotation.y += Math.PI * 2 * u * u * (3 - 2 * u);
+          root.scale.multiplyScalar(1 + 0.13 * pulse * Math.sin(6 * Math.PI * u));
+        }
+      }
+      island.animate?.(t + phase + 2 * pulse);
     }
   }
 }

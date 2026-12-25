@@ -1,3 +1,4 @@
+import { packRoom, packMotor, unpackRoom, unpackMotor } from './wire';
 import { Prediction } from './prediction';
 import { Solo, SoloBatch } from './solo';
 // node -r ts-node/register/transpile-only --test park/game.test.ts
@@ -439,8 +440,8 @@ test('each sky target is reachable in both park layouts', () => {
     sky.update(elapsed);
     const { size, spread, court } = skyLayout(elapsed);
     targets.forEach((o, index) => {
-      const wide = o.kind === 'balloon' ? court : spread;
-      const high = o.kind === 'balloon' ? court : size;
+      const wide = o.polar ? skyLayout(elapsed).stretch : o.kind === 'balloon' ? court : spread;
+      const high = o.polar ? 1 : o.kind === 'balloon' ? court : size;
       const start = { x: o.x * wide + o.sin * 12 * high, y: o.y * high, z: o.z * wide + o.cos * 12 * high };
       const hit = sky.contact(start, { x: -o.sin, y: 0, z: -o.cos }, 15 * high);
       assert.equal(hit?.index, index, o.kind);
@@ -682,4 +683,101 @@ test('multiplayer jumps stay continuous through jitter, bunched updates and miss
     }
     assert.ok(airborne > fps * 3);
   }
+});
+
+test('the 225m court catches descending feet, keeps jump timing local, and has open edges', () => {
+  const { game, player, events } = setup();
+  game.join('two', 1);
+  const p = player();
+  Object.assign(p, { x: 5, z: 5, y: 224.95, vy: 12 });
+  game.tick(1);
+  assert.ok(p.y > 225 && p.vy > 0);
+  assert.equal(p.deck, undefined);
+  Object.assign(p, { y: 225.06, vy: -12 });
+  game.tick(1);
+  assert.equal(p.y, 225);
+  assert.ok(p.deck && p.vy > 0);
+  assert.ok(events.some((e) => e.kind === 'bounce' && e.y === 225));
+  game.input('one', { x: 0, z: 0, yaw: 0, jump: true, fire: false, aim: { x: 0, y: 0, z: 1 } });
+  game.tick(1);
+  assert.ok(Number.isFinite(p.vy) && p.vy > 0);
+  Object.assign(p, { x: 14, y: 225.03, vy: -5 });
+  game.tick(1);
+  assert.ok(!p.deck && p.y < 225);
+});
+
+test('hand holding is human-only, mutual, proximity checked, expires and cleans up when either leaves', () => {
+  const { game, player, run } = setup();
+  const bot = game.state.players.find((p) => p.bot)!;
+  bot.z = player().z;
+  game.hands('one', bot.id);
+  assert.ok(!player().partner);
+  game.join('two', 1);
+  game.hands('one', 'two');
+  assert.ok(!player().partner);
+  const a = player(),
+    b = player('two');
+  b.x = a.x + 1.2;
+  b.z = a.z;
+  game.hands('one', 'two');
+  run(35);
+  assert.equal(a.partner, b.id);
+  assert.equal(b.partner, a.id);
+  assert.ok(Math.abs(Math.hypot(a.x - b.x, a.z - b.z) - 1.14) < 1e-6);
+  game.hands('two', '');
+  assert.ok(!a.partner && !b.partner);
+  game.hands('two', 'one');
+  run(181);
+  assert.ok(!a.partner && !b.partner);
+  game.hands('two', 'one');
+  assert.equal(a.partner, 'two');
+  game.leave('two');
+  assert.ok(!a.partner && !a.duet);
+});
+
+test('only new personal records from 75m earn an apex celebration and sky dances', () => {
+  const { game, player, events } = setup();
+  game.join('two', 1);
+  const p = player();
+  const apex = (height: number) => {
+    const vy = 0.2;
+    Object.assign(p, { y: height - (vy * vy) / (2 * GRAVITY), vy });
+    game.tick(1);
+    assert.ok(p.vy < 0);
+  };
+  apex(74.999);
+  assert.equal(p.dance, 0);
+  apex(75);
+  assert.equal(p.routine, 6);
+  apex(75);
+  apex(74);
+  apex(88);
+  assert.deepEqual(
+    events.filter((e) => e.kind === 'record').map((e) => [e.height, e.first]),
+    [
+      [75, true],
+      [88, false],
+    ]
+  );
+  game.wave('one');
+  assert.equal(p.routine, 8);
+  assert.equal(player('two').dance, 0);
+});
+
+test('compact frames retain full precision, motor inputs and optional room fields after packet loss', () => {
+  const { game, player, run } = setup();
+  game.join('two', 1);
+  run(3, { fire: true, seq: 42, jump: true, aim: { x: 0, y: 1, z: 0 } });
+  const packet = (data: unknown) => JSON.parse(JSON.stringify(data));
+  const check = () => {
+    const state = game.state,
+      motor = game.motor('one');
+    state.skySizes[3] = 1.72465;
+    assert.deepEqual(packet(unpackRoom(packet(packRoom(state)))), packet(state));
+    assert.deepEqual(packet(unpackMotor(packet(packMotor(motor)))), packet(motor));
+  };
+  check();
+  Object.assign(player('two'), { x: player().x + 1.2, z: player().z, y: player().y });
+  game.hands('one', 'two');
+  check();
 });

@@ -1,3 +1,4 @@
+import { unpackRoom, unpackMotor } from './wire';
 import { Prediction } from './prediction';
 import { Solo, type SoloStart } from './solo';
 import { newRoom, readRoom, roomLink } from './rooms';
@@ -32,6 +33,12 @@ const controls = new Controls(send, () => {
   socket.emit('wave');
 });
 const play = new Play(scene, camera, arena, controls, sound, toast);
+el('hands').onclick = () => {
+  if (playing && socket.connected && play.handTarget !== undefined) {
+    socket.emit('hands', play.handTarget);
+    el('hands').blur();
+  }
+};
 const reduced = matchMedia('(prefers-reduced-motion:reduce)').matches;
 
 let password: string | undefined;
@@ -209,11 +216,11 @@ function resize() {
   if (playing) play.resize();
   else title.resize();
 }
-function send() {
+function send(refresh = true) {
   if (!socket.connected || !playing || !play.id) return;
   if (solo) solo.input(play.read());
   else {
-    const input = play.read();
+    const input = play.read(refresh);
     socket.emit('input', prediction ? prediction.input(input) : input);
   }
 }
@@ -250,7 +257,15 @@ function joinPark() {
   socket.connect();
 }
 socket.on('connect', () =>
-  socket.emit('join', { room, color, exact: exact || playing, password, solo: true, predict: true })
+  socket.emit('join', {
+    room,
+    color,
+    exact: exact || playing,
+    password,
+    solo: true,
+    predict: true,
+    compact: true,
+  })
 );
 socket.on('locked', (limited: boolean) => {
   leave();
@@ -294,6 +309,7 @@ function snapshot(state: State, motor?: Motor) {
   }
 }
 socket.on('state', snapshot);
+socket.on('frame', (room, motor) => snapshot(unpackRoom(room), unpackMotor(motor)));
 socket.on('soloStart', (start: SoloStart) => {
   if (!playing) return;
   solo = new Solo(
@@ -366,11 +382,19 @@ function frame(ms: number) {
     prediction?.advance(dt);
     play.update(t, dt, prediction);
     if (!solo && ms - lastInput >= 31) {
-      send();
+      send(false);
       lastInput = ms;
     }
   }
-  arena.update(t, dt, camera, !!play.state?.party, play.expansionElapsed, play.altitude, play.state?.skySizes);
+  arena.update(
+    t,
+    dt,
+    camera,
+    !!play.state?.party || play.handTarget === '',
+    play.expansionElapsed,
+    play.altitude,
+    play.state?.skySizes
+  );
   if (!playing) title.update(reduced ? 0 : t, reduced ? 0 : dt);
   renderer.render(scene, camera);
   requestAnimationFrame(frame);

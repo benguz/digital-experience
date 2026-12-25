@@ -1,4 +1,5 @@
 import type { Prediction } from './prediction';
+import { penguin } from './polar';
 import { perform } from './dance';
 import * as T from 'three';
 import { names, palette } from './art';
@@ -10,12 +11,15 @@ import { Trail } from './trail';
 import { aimDirection } from './aim';
 import { complete } from './reveals';
 import { Gallery } from './gallery';
-import { SkyTargets } from './targets';
+import { SkyTargets, targets } from './targets';
 import { SkyIslands } from './sky';
 import { Fireworks } from './fireworks';
 import { SkyStars, makeCrown, fitCrownedEars } from './stars';
 import {
   GRAVITY,
+  SKY_FLOOR,
+  inReach,
+  duetPose,
   idleHeight,
   EXPANSION_DURATION,
   expansionProgress,
@@ -37,7 +41,14 @@ const desired = new T.Vector3(),
 const ease = (freq: number, dt: number) => 1 - Math.exp(-freq * dt);
 const angleTo = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 
-type Friend = { bunny: Bunny; tag: HTMLElement; crown?: T.Group; trail?: Trail };
+type Friend = {
+  chick?: ReturnType<typeof penguin>;
+  chickEnd?: number;
+  bunny: Bunny;
+  tag: HTMLElement;
+  crown?: T.Group;
+  trail?: Trail;
+};
 
 export class Play {
   state?: State;
@@ -75,7 +86,10 @@ export class Play {
     this.fireworks = new Fireworks(scene);
     this.stars = new SkyStars(scene);
   }
+  handTarget?: string;
   begin(id: string, yaw: number) {
+    this.handTarget = undefined;
+    el('hands').hidden = true;
     this.clear();
     this.id = id;
     this.start = performance.now();
@@ -92,6 +106,9 @@ export class Play {
   }
   clear() {
     this.actors.forEach((a) => {
+      a.chick?.root.traverse((o) => {
+        if (o instanceof T.InstancedMesh) o.dispose();
+      });
       a.bunny.dispose();
       a.trail?.dispose();
       a.tag.remove();
@@ -136,8 +153,28 @@ export class Play {
     this.received = performance.now();
     const user = state.players.find((p) => p.id === this.id);
     if (!user) return;
+    let target = user.partner ? '' : undefined;
+    let nearest = Infinity;
+    if (target === undefined)
+      for (const friend of state.players) {
+        if (!inReach(user, friend)) continue;
+        const gap = Math.hypot(friend.x - user.x, friend.y - user.y, friend.z - user.z);
+        if (gap < nearest) {
+          nearest = gap;
+          target = friend.id;
+        }
+      }
+    if (this.handTarget !== target) {
+      const button = el('hands');
+      button.hidden = target === undefined;
+      button.textContent = user.partner ? 'Let go' : 'Hold hands';
+      this.handTarget = target;
+    }
     for (const [id, a] of this.actors) {
       if (!state.players.some((p) => p.id === id)) {
+        a.chick?.root.traverse((o) => {
+          if (o instanceof T.InstancedMesh) o.dispose();
+        });
         a.bunny.dispose();
         a.trail?.dispose();
         a.tag.remove();
@@ -161,12 +198,12 @@ export class Play {
       if (p.stars && !a.crown && starCount(p.stars) >= CROWN_GOAL) a.crown = makeCrown(a.bunny.head);
     }
     const height = user.y + (user.vy * user.vy) / (2 * GRAVITY);
-    el('altitude').hidden = height < 2;
+    if (el('altitude').hidden !== height < 2) el('altitude').hidden = height < 2;
     const peak = Math.round(height) + ' m';
     if (el('peak').textContent !== peak) el('peak').textContent = peak;
     const num = starCount(user.stars);
     const counter = num + '/' + STARS.length;
-    el('stars').hidden = num === 0;
+    if (el('stars').hidden !== (num === 0)) el('stars').hidden = num === 0;
     if (el('starCount').textContent !== counter) el('starCount').textContent = counter;
     // Keep individual hits visible in the readout even on very long streaks.
     const decimals = user.size >= 14.5 ? 4 : user.size >= 11.9 ? 3 : 2;
@@ -194,7 +231,7 @@ export class Play {
     const mine = e.id === this.id;
     switch (e.kind) {
       case 'bounce': {
-        if (e.power > 0.26) this.arena.bounce(e.x, e.z, e.power);
+        if (e.power > 0.26) this.arena.bounce(e.x, e.z, e.power, e.y);
         if (e.power > 0.5) {
           this.effects.bounce(e, e.boost);
           if (mine) {
@@ -235,7 +272,62 @@ export class Play {
         this.effects.burst(e, e.color, true);
         this.sound.play(e.complete ? 'party' : 'star');
         break;
+      case 'record': {
+        const size = actor?.bunny.root.scale.x ?? 1;
+        const point = { x: e.x, y: e.height + size, z: e.z };
+        this.effects.burst(point, e.color, true);
+        for (let i = 0; i < 32; i++) {
+          const angle = (i * Math.PI) / 16;
+          this.effects.puff(
+            point,
+            i % 2 ? 1 : 2,
+            i % 2 ? '#ffdc67' : '#ff79bc',
+            0.38 * size,
+            1.35,
+            4 * Math.sin(angle) * size,
+            3 + 3 * Math.cos(angle) * size,
+            4 * Math.cos(angle) * size,
+            7
+          );
+        }
+        if (mine) {
+          this.toast(
+            'Highest bounce! ' + Math.round(e.height) + ' m' + (e.first ? ' · Sky dances unlocked!' : ''),
+            2050
+          );
+          this.sound.play('star');
+        }
+        break;
+      }
       case 'skyHit':
+        this.sky?.respond(e.index);
+        if (actor) {
+          const kind = targets[e.index]?.kind;
+          const snow = kind === 'penguin';
+          if (snow) {
+            actor.chick ??= penguin(actor.bunny.root);
+            actor.chickEnd = performance.now() + 12000;
+          }
+          const point = actor.bunny.root.position;
+          for (let i = 0; i < 26; i++) {
+            const angle = (i * Math.PI) / 13;
+            this.effects.puff(
+              {
+                x: point.x + Math.sin(angle) * 2,
+                y: point.y + 3 + Math.random() * 2,
+                z: point.z + Math.cos(angle) * 2,
+              },
+              snow ? 0 : kind === 'bear' ? 1 : 2,
+              snow ? '#eeffff' : kind === 'bear' ? '#ffe97d' : palette[i % 8],
+              snow ? 0.19 : 0.34,
+              1.55,
+              -Math.sin(angle),
+              -0.5,
+              -Math.cos(angle),
+              3.7
+            );
+          }
+        }
         this.effects.burst(e, e.color, true);
         if (mine) this.sound.play('hit', 1);
         break;
@@ -312,14 +404,15 @@ export class Play {
     // large in frame while leaving space for aiming over its ears.
     this.cameraScale += (1 + (size - 1) * 0.69 - this.cameraScale) * (this.fresh ? 1 : ease(3.3, dt));
     const scale = this.cameraScale;
-    const rise = this.focus.y;
+    // Zoom gently toward the second court, then treat its mats as ground.
+    const rise = Math.min(this.focus.y, Math.abs(this.focus.y - SKY_FLOOR));
     // Keep tracking altitude one-to-one while the extra camera distance
     // approaches a limit, so the bunny stays readable even above the clouds.
     const liftArm = 42 * (1 - Math.exp(-rise / 42));
     const tilt = 1.17 - u.pitch;
     // Level out above the balloons to reveal the cloud layer while
     // preserving look controls and a view of the court below.
-    const panorama = T.MathUtils.smoothstep(height, 5, 24);
+    const panorama = T.MathUtils.smoothstep(rise, 5, 24);
     const followPitch = u.pitch + tilt * Math.tanh((0.037 * rise) / tilt) * (1 - 0.72 * panorama);
 
     // A single sweeping lift as the new courts unfold. The reveal borrows
@@ -348,7 +441,7 @@ export class Play {
     const follow = 1 - reveal * Math.min(0.72, 0.8 * c.aspect);
     c.position.set(
       this.focus.x * follow - arm * sn + shoulder * cs,
-      0.38 * scale + up + rise,
+      0.38 * scale + up + this.focus.y,
       this.focus.z * follow + arm * cs + shoulder * sn
     );
     // Ease into a wider view at the top of a jump.
@@ -369,9 +462,10 @@ export class Play {
     projected.copy(b.root.position);
     projected.y += y * b.root.scale.y;
     projected.project(this.camera);
-    node.hidden =
+    const hidden =
       projected.z > 1 || projected.z < 0 || Math.abs(projected.x) > 1.02 || Math.abs(projected.y) > 1.04;
-    if (!node.hidden) {
+    if (node.hidden !== hidden) node.hidden = hidden;
+    if (!hidden) {
       const px = (projected.x + 1) * innerWidth * 0.5,
         py = (1 - projected.y) * innerHeight * 0.5;
       node.style.transform = 'translate3d(' + px + 'px,' + py + 'px,0) translate(-50%,-100%)';
@@ -404,6 +498,21 @@ export class Play {
         body.z + body.vz * extrapolate
       );
 
+      const mate = p.partner ? s.players.find((o) => o.id === p.partner) : undefined;
+      if (mate && p.duet) {
+        const delay = prediction?.remoteLag ?? lag;
+        const pose = duetPose(p, mate, p.duet);
+        const next = duetPose(p, mate, Math.max(0, p.duet - delay));
+        desired.set(p.x + next.dx - pose.dx, p.y + next.dy - pose.dy + p.vy * delay, p.z + next.dz - pose.dz);
+        pos.lerp(desired, ease(16, dt));
+        b.root.rotation.y = next.angle;
+        b.update(t, dt, 0, 0);
+        b.hold(next.side, next.beat);
+        b.fitHem();
+        if (a.crown) fitCrownedEars(b.ears);
+        this.effects.dance(pos, p.color, t, dt, b.root.scale.x);
+        continue;
+      }
       pos.lerp(desired, ease(local ? 39 : 22, dt));
       const speed = Math.hypot(body.vx, body.vz);
       let yaw = p.yaw;
@@ -429,7 +538,11 @@ export class Play {
     }
     const local = this.actors.get(this.id)!.bunny;
     const growthEase = this.fresh ? 1 : ease(16, dt);
-    this.follow(local.root.position, local.root.scale.x, dt);
+    const mate = me.partner ? this.actors.get(me.partner)?.bunny : undefined;
+    if (mate) {
+      desired.copy(local.root.position).lerp(mate.root.position, 0.5);
+      this.follow(desired, 1.36 * Math.max(local.root.scale.x, mate.root.scale.x), dt);
+    } else this.follow(local.root.position, local.root.scale.x, dt);
     this.altitude = local.root.position.y;
     if (!this.sky) this.sky = new SkyIslands(this.scene);
     const sizes = this.targets.sizes;
@@ -446,6 +559,18 @@ export class Play {
     this.aimAtCursor();
     for (const p of s.players) {
       const a = this.actors.get(p.id)!;
+      if (a.chick) {
+        const { root, animate } = a.chick;
+        const left = (a.chickEnd! - now) / 1000;
+        root.visible = left > 0;
+        if (root.visible) {
+          const orbit = t * 2.1 + p.color;
+          root.position.set(1.37 * Math.sin(orbit), 1.08 + 0.28 * Math.sin(t * 4), 1.37 * Math.cos(orbit));
+          root.scale.setScalar(0.29 * T.MathUtils.smoothstep(Math.min(left, 12 - left), 0, 0.5));
+          root.rotation.y = -a.bunny.root.rotation.y - this.input.yaw;
+          animate(t);
+        }
+      }
       const trail = p.rainbow > 0 || p.stars === (1 << STARS.length) - 1;
       if (trail && !a.trail) a.trail = new Trail(this.scene);
       a.trail?.update(a.bunny.root.position, this.camera, t, trail);
@@ -453,7 +578,7 @@ export class Play {
       if (label) {
         if (a.tag.textContent !== label) a.tag.textContent = label;
         this.label(a.tag, a.bunny, 2.26);
-      } else a.tag.hidden = true;
+      } else if (!a.tag.hidden) a.tag.hidden = true;
     }
     if (age > 7600) el('tip').hidden = true;
     if (age > 14000 || me.y > 2) el('controls').style.opacity = '0';
@@ -463,7 +588,7 @@ export class Play {
       this.camera,
       prediction?.shots(s.shots) ?? s.shots,
       lag,
-      s.party > 0,
+      s.party > 0 || !!me.partner,
       me,
       prediction?.lag
     );

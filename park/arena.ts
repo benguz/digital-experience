@@ -3,7 +3,17 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { candy, cream, drawTexture, group, heartGeo, parkScale, place, Scenery, starGeo } from './art';
 import { balloons, islands } from './targets';
 import { Batch, Expansion, flexFabric, Mat, updateFlex } from './expansion';
-import { EDGE, expansionProgress, isBoost, LIMIT, parkEdge, TILE, tileScale } from './protocol';
+import {
+  SKY_FLOOR,
+  SKY_LIMIT,
+  EDGE,
+  expansionProgress,
+  isBoost,
+  LIMIT,
+  parkEdge,
+  TILE,
+  tileScale,
+} from './protocol';
 
 function matFabric(top: string, mid: string, edge: string, accent: string, boost: boolean) {
   const tex = drawTexture(512, 512, (c) => {
@@ -113,6 +123,11 @@ function sky(parent: T.Object3D) {
             space=mix(space,vec3(.078,.044,.33),smoothstep(-.39,.18,h));
             float wave=h+.19+.115*sin(5.*n.x+3.*n.z+.44*time)+.041*sin(13.*n.z-.61*time);
             space+=vec3(.03,.39,.28)*exp(-abs(wave)*11.)*(.57+.35*sin(18.*n.x+time*.52));
+            if(altitude>115.){
+              float polar=smoothstep(115.,202.,altitude);
+              float ribbon=wave+.2+.084*sin(n.x*8.+time*.65);
+              space+=polar*(vec3(.17,.28,.38)*exp(-abs(ribbon)*7.)+vec3(.24,.07,.25)*exp(-abs(ribbon-.12)*11.));
+            }
             c=mix(c,mix(peach,space,night),dusk);
           }
           gl_FragColor=vec4(c,1.);
@@ -180,6 +195,8 @@ export class Arena {
   private tiles: Mat[][] = [];
   private tint = new T.Color();
   private lit = false;
+  private deck?: T.Group;
+  private upper = new Map<string, Mat>();
   private surface: T.Group;
   private under: T.Mesh;
   private designs: T.MeshBasicMaterial[] = [];
@@ -240,11 +257,47 @@ export class Arena {
     if (!tile) return 0;
     return tile.mesh.instanceMatrix.array[tile.slot * 16 + 5];
   }
-  bounce(x: number, z: number, amount: number) {
+  private polarCourt() {
+    const root = (this.deck = group(this.root, 0, SKY_FLOOR));
+    const shape = flexFabric(12);
+    const mats = [
+      matFabric('#9bffed', '#46ded9', '#217db5', '#edffff', false),
+      matFabric('#fba1dc', '#d77dfc', '#9549d5', '#fff6fe', false),
+      this.designs[3],
+    ].map((material) => new Batch(root, shape, material, (2 * SKY_LIMIT + 1) ** 2, 0));
+    const ice = new Scenery();
+    const pad = new RoundedBoxGeometry(4.98, 0.55, 0.53, 3, 0.21);
+    for (let i = -SKY_LIMIT; i <= SKY_LIMIT; i++)
+      for (let j = -SKY_LIMIT; j <= SKY_LIMIT; j++) {
+        const batch = mats[isBoost(i, j) ? 2 : Math.abs(i + j) % 2];
+        this.upper.set(i + ',' + j, { mesh: batch.mesh, slot: batch.add(i, j), time: 0, amount: 0 });
+        for (const side of [-1, 1]) {
+          if (side < 0 || j === SKY_LIMIT) ice.add(pad, '#defaff', i * TILE, -0.12, (j + side * 0.5) * TILE);
+          if (side < 0 || i === SKY_LIMIT)
+            ice.add(pad, '#c6d7ff', (i + side * 0.5) * TILE, -0.12, j * TILE, 1, 1, 1, 0, Math.PI / 2);
+        }
+      }
+    for (let side = 0; side < 4; side++)
+      for (let j = 0; j < 16; j++) {
+        const a = (side * Math.PI) / 2,
+          x = (j - 8) * 1.56,
+          z = (SKY_LIMIT + 0.5) * TILE;
+        const u = x * Math.cos(a) + z * Math.sin(a),
+          v = z * Math.cos(a) - x * Math.sin(a);
+        ice.add(sphere, j % 2 ? cream : '#b7f7ff', u, -0.69, v, 1.21, 0.84, 1.15);
+        if (j % 3 === 0) {
+          ice.add(sphere, '#82eaff', u, -1.4, v, 0.41, 1.27, 0.45);
+          ice.add(starGeo, '#fff194', u, -3, v, 0.64, 0.64, 0.64, 0, a);
+        }
+      }
+    ice.finish(root);
+  }
+  bounce(x: number, z: number, amount: number, y = 0) {
     const pitch = TILE * this.surface.scale.x;
     const i = Math.round(x / pitch),
       j = Math.round(z / pitch);
-    const tile = this.tiles[i]?.[j];
+    const tile = y >= SKY_FLOOR ? this.upper.get(i + ',' + j) : this.tiles[i]?.[j];
+    if (!tile && y >= SKY_FLOOR) return;
     if (!tile) return this.expansion?.bounce(i, j, amount);
     tile.time = 0;
     tile.amount = amount;
@@ -399,6 +452,11 @@ export class Arena {
     // their padding and flex depth. The backing also grows with row count.
     const stretch = tileScale(elapsed);
     this.surface.scale.setScalar(stretch);
+    if (jumpHeight > 125 && !this.deck) this.polarCourt();
+    if (this.deck) {
+      this.deck.scale.setScalar(stretch);
+      this.deck.visible = jumpHeight >= SKY_FLOOR - 0.08;
+    }
     this.under.scale.setScalar(scale / stretch);
     this.scenery.scale.setScalar(scale);
     for (const fence of this.fences) fence.scale.setScalar(scale);

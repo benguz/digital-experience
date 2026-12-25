@@ -2,11 +2,19 @@ import { complete, revealContact, Visitors } from './reveals';
 import { SkyTargets, targets } from './targets';
 import { clamp, STEP, travel, wall } from './motion';
 import {
+  DUET,
+  SKY_FLOOR,
+  SKY_LIMIT,
+  onDeck,
+  inReach,
+  duetPose,
   Body,
   COLORS,
   DANCE_DURATION,
   PARTY_DURATION,
   ROUTINES,
+  RECORD_HEIGHT,
+  SKY_MOVES,
   EDGE,
   EXPANSION_DURATION,
   FIRE_INTERVAL,
@@ -60,6 +68,8 @@ type Actor = Pilot & {
   streakTime: number;
   encore: number;
   waveCooldown: number;
+  best?: number;
+  skyMove?: number;
 };
 type Heart = { shot: Shot; age: number; sequence: number };
 
@@ -246,7 +256,12 @@ export class Park {
     this.reveals = 0;
     this.hearts = [];
     this.party = 0;
-    for (const { player } of this.actors.values()) player.dance = 0;
+    for (const a of this.actors.values()) {
+      a.player.dance = 0;
+      delete a.best;
+      delete a.skyMove;
+      this.release(a.player.id);
+    }
   }
 
   get people() {
@@ -303,9 +318,15 @@ export class Park {
     // Remove their shots and any streaks aimed at them before placing the newcomer.
     for (const p of this.state.players) if (p.bot) this.remove(p.id);
 
-    const { x, z, yaw } = arrival(this.state.players, this.edge, this.pitch);
+    const players = this.state.players;
+    const upstairs = players[0]?.deck;
+    const { x, z, yaw } = arrival(players, upstairs ? (SKY_LIMIT + 0.5) * this.pitch : this.edge, this.pitch);
     const p = this.spawn(id, false, x, z);
     p.yaw = yaw;
+    if (upstairs) {
+      p.y = SKY_FLOOR;
+      p.deck = true;
+    }
     this.input(id, { ...IDLE, yaw });
     this.setColor(id, color);
     if (this.people === 1) this.fill(true);
@@ -318,7 +339,65 @@ export class Park {
     if (this.people === 1) this.fill(false);
   }
 
+  private release(id: string) {
+    const a = this.actors.get(id);
+    if (!a?.player.partner) return;
+    const b = this.actors.get(a.player.partner);
+    for (const actor of [a, b]) {
+      if (!actor) continue;
+      const p = actor.player;
+      delete p.partner;
+      delete p.duet;
+      actor.gentle = false;
+      actor.jumpBuffer = actor.latePress = 0;
+      actor.fireBuffer = undefined;
+    }
+  }
+
+  hands(id: string, target: string) {
+    const a = this.actors.get(id),
+      b = this.actors.get(target);
+    if (!a) return;
+    if (target === '') return this.release(id);
+    if (!b || !inReach(a.player, b.player)) return;
+    const p = a.player,
+      q = b.player;
+    p.partner = q.id;
+    q.partner = p.id;
+    p.duet = q.duet = DUET;
+    this.emit({ ...at(p), kind: 'wave' });
+  }
+
+  private spin(p: Player, q: Player) {
+    const left = countDown(p.duet!);
+    if (left < 1e-8) return this.release(p.id);
+    const current = duetPose(p, q, p.duet!);
+    const other = duetPose(q, p, p.duet!);
+    const first = p.duet === DUET;
+    const x = (p.x + q.x - (first ? 0 : current.dx + other.dx)) / 2;
+    const z = (p.z + q.z - (first ? 0 : current.dz + other.dz)) / 2;
+    const y = first ? (p.y + q.y) / 2 : p.y - current.dy;
+    const speed = first ? (p.vy + q.vy) * 0.5 : p.vy;
+    const vy = speed - GRAVITY * STEP;
+    const next = y + (speed + vy) * STEP * 0.5;
+    const floor = y >= SKY_FLOOR && onDeck(x, z, this.pitch) ? SKY_FLOOR : 0;
+    const landed = next <= floor;
+    const bound = wall(Math.max(p.size, q.size) * 2, this.edge);
+    for (const actor of [p, q]) {
+      const pose = duetPose(actor, actor === p ? q : p, left);
+      actor.duet = left;
+      actor.x = clamp(x, bound) + pose.dx;
+      actor.z = clamp(z, bound) + pose.dz;
+      actor.y = Math.max(floor, next) + pose.dy;
+      if (floor === SKY_FLOOR) actor.deck = true;
+      else delete actor.deck;
+      actor.vx = actor.vz = 0;
+      actor.vy = landed ? 0 : vy;
+    }
+  }
+
   private remove(id: string) {
+    this.release(id);
     this.actors.delete(id);
     this.hearts = this.hearts.filter((h) => h.shot.owner !== id);
     for (const { player } of this.actors.values()) {
@@ -414,6 +493,10 @@ export class Park {
     if (!a || a.waveCooldown > 0) return;
     a.waveCooldown = 2;
     this.startDance(a.player);
+    if (a.best) {
+      a.skyMove = ((a.skyMove ?? 0) + 1) % (ROUTINES + SKY_MOVES);
+      a.player.routine = (ROUTINES + a.skyMove) % (ROUTINES + SKY_MOVES);
+    }
     this.emit({ ...at(a.player), kind: 'wave' });
   }
 
@@ -454,8 +537,11 @@ export class Park {
         this.advance(a);
       }
       for (let i = 1; i < players.length; ++i) {
-        for (let j = 0; j < i; ++j) separate(players[i], players[j], this.edge);
+        for (let j = 0; j < i; ++j) {
+          if (!players[i].partner && !players[j].partner) separate(players[i], players[j], this.edge);
+        }
       }
+      for (const p of humans) if (p.partner && p.id < p.partner) this.spin(p, this.actors.get(p.partner)!.player);
       this.sky.update(this.expansionElapsed);
       this.hearts = this.hearts.filter((h) => this.fly(h));
     }
@@ -468,13 +554,25 @@ export class Park {
     a.waveCooldown = countDown(a.waveCooldown);
     p.dance = countDown(p.dance);
     if (p.streak && (a.streakTime = countDown(a.streakTime)) === 0) endStreak(p);
-    const previousY = p.y;
+    const previousY = p.y,
+      previousVy = p.vy;
     const shot = advanceMotor(a, this.edge, this.pitch, this.nextShot + 1, this.emit);
     if (shot) {
       this.nextShot = shot.id;
       this.hearts.push({ shot, age: 0, sequence: shot.serial });
     }
     if (!p.bot) {
+      if (!p.partner && previousVy > 0 && p.vy <= 0) {
+        const peak = previousY + previousVy ** 2 / (2 * GRAVITY);
+        if (peak >= RECORD_HEIGHT && peak > (a.best ?? 0) + 1e-8) {
+          const first = !a.best;
+          a.best = peak;
+          a.skyMove = ((a.skyMove ?? -1) + 1) % SKY_MOVES;
+          p.routine = ROUTINES + a.skyMove;
+          p.dance = DANCE_DURATION;
+          this.emit({ ...at(p), kind: 'record', height: peak, first });
+        }
+      }
       if (p.rainbow) p.rainbow = countDown(p.rainbow);
       const scale = this.pitch / TILE;
       // Sweep vertically so even a very fast descent can catch a star.
@@ -514,6 +612,15 @@ export class Park {
       const owner = this.actors.get(h.owner)!;
       // Large scenery starts out several times taller than a player.
       // Keep growing without letting a short volley swallow the court.
+      const kind = targets[index].kind;
+      if (kind === 'jelly' || kind === 'planet' || kind === 'whale')
+        owner.player.rainbow = Math.max(owner.player.rainbow, 9);
+      if (kind === 'penguin' || kind === 'bear') {
+        owner.player.routine = kind === 'penguin' ? 1 : 3;
+        owner.player.dance = DANCE_DURATION;
+      }
+      if (kind === 'heart')
+        for (const a of this.actors.values()) a.player.rainbow = Math.max(a.player.rainbow, 6);
       this.sky.sizes[index] = 1 + 0.24 * Math.log1p(++this.skyHits[index]);
       this.emit({
         ...at(owner.player, { x: h.x + t * h.vx, y: h.y + t * h.vy, z: h.z + t * h.vz }),
@@ -662,15 +769,28 @@ export function advanceMotor(a: Pilot, edge: number, pitch: number, nextShot: nu
   a.cooldown = countDown(a.cooldown);
   p.yaw = u.yaw;
 
+  if (p.partner) return;
+  const before = p.y;
   const effort = travel(p, u, a.gentle, edge);
+  // A one-way trampoline. Only a downward crossing can start a deck bounce.
+  const above = before >= SKY_FLOOR && onDeck(p.x, p.z, pitch);
+  const floor = above ? SKY_FLOOR : 0;
+  if (p.deck && !above) {
+    a.gentle = false;
+    a.latePress = 0;
+    delete p.deck;
+  }
+  if (above && p.y <= floor) p.deck = true;
   // A jump interrupts a small automatic hop immediately. A late press
   // during a full jump is buffered until the mat catches the player.
-  if (p.y <= 0 || (a.gentle && (u.jump || a.jumpBuffer > 0))) rebound(a, effort, pitch, emit);
-  else if (a.latePress > 0 && a.jumpBuffer > 0) {
+  if (p.y <= floor || (a.gentle && (u.jump || a.jumpBuffer > 0))) {
+    p.y -= floor;
+    rebound(a, effort, pitch, emit, floor);
+  } else if (a.latePress > 0 && a.jumpBuffer > 0) {
     // Cover the network trip for a tap made right as the mat springs
     // back. Upgrade the current arc without spawning a second impact.
     const height = a.poweredHeight + lift(p.size) * timingBonus(a.latePress, LATE_WINDOW);
-    p.vy = Math.sqrt(2 * GRAVITY * (height - p.y));
+    p.vy = Math.sqrt(2 * GRAVITY * Math.max(0, height + floor - p.y));
     a.latePress = a.jumpBuffer = a.passive = 0;
   }
   a.latePress = countDown(a.latePress);
@@ -683,12 +803,12 @@ export function advanceMotor(a: Pilot, edge: number, pitch: number, nextShot: nu
   }
 }
 
-function rebound(a: Pilot, effort: number, pitch: number, emit: Emit) {
+function rebound(a: Pilot, effort: number, pitch: number, emit: Emit, floor: number) {
   const p = a.player;
   const jumping = a.input.jump || a.jumpBuffer > 0;
   const tx = Math.round(p.x / pitch),
     tz = Math.round(p.z / pitch);
-  const pad = isBoost(tx, tz) ? tx + ',' + tz : undefined;
+  const pad = isBoost(tx, tz) ? (floor ? 'sky:' : '') + tx + ',' + tz : undefined;
   // A fresh gold mat launches automatically. Standing still on the
   // same one after a launch lets you settle without having to walk off.
   const boost = pad !== undefined && (jumping || a.lastGold !== pad);
@@ -722,6 +842,7 @@ function rebound(a: Pilot, effort: number, pitch: number, emit: Emit) {
   a.jumpBuffer = 0;
   p.y = Math.max(0, p.y);
   p.vy = Math.sqrt(2 * GRAVITY * (height - p.y));
+  p.y += floor;
   emit({ ...at(p), kind: 'bounce', serial: ++a.bounces, boost, power: Math.min(1, p.vy / FULL_FX_SPEED) });
 }
 

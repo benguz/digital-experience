@@ -283,6 +283,7 @@ export class Effects {
       this.batches.push(m);
     }
   }
+  private live = new Set<number>();
   private recycle(s: Comet, id: number) {
     s.node.removeFromParent();
     this.shots.delete(id);
@@ -314,7 +315,7 @@ export class Effects {
     this.particles.push(o);
   }
   bounce(p: Point, boost: boolean) {
-    const mesh = place(this.node, new T.Mesh(ringGeometry, ringMaterial.clone()), p.x, 0.06, p.z);
+    const mesh = place(this.node, new T.Mesh(ringGeometry, ringMaterial.clone()), p.x, p.y + 0.06, p.z);
     mesh.rotation.x = -Math.PI / 2;
     this.rings.push({ mesh, time: 0, size: boost ? 5 : 2.64 });
     if (boost)
@@ -377,7 +378,9 @@ export class Effects {
   ) {
     // My projectiles keep one trail when their server IDs arrive.
     const key = (h: Shot) => (h.owner === me.id && h.serial ? -h.serial : h.id);
-    for (const [id, s] of this.shots) if (!shots.some((h) => key(h) === id)) this.recycle(s, id);
+    this.live.clear();
+    for (const h of shots) this.live.add(key(h));
+    for (const [id, s] of this.shots) if (!this.live.has(id)) this.recycle(s, id);
     for (const h of shots) {
       const old = this.shots.get(key(h));
       const style = h.id % paints.length;
@@ -450,6 +453,9 @@ export class Effects {
     }
     for (const m of this.batches)
       if (m.count) {
+        // Upload only the occupied prefix of each pooled particle buffer.
+        m.instanceMatrix.updateRange.count = m.count * 16;
+        m.instanceColor!.updateRange.count = m.count * 3;
         m.instanceMatrix.needsUpdate = true;
         m.instanceColor!.needsUpdate = true;
       }
